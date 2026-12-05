@@ -72,7 +72,8 @@ PrivilegesRequiredOverridesAllowed=dialog
 UsePreviousPrivileges=yes
 ArchitecturesAllowed=x64os
 ArchitecturesInstallIn64BitMode=x64os
-MinVersion=10.0.19041
+; Windows 7 (NT 6.1), including the original release without SP1.
+MinVersion=6.1
 SetupIconFile=..\App\Assets\AppIcon.ico
 UninstallDisplayIcon={app}\SoundConvertClient.exe
 AppModifyPath="{app}\Maintenance\SoundConvertClientSetup.exe" /MODIFY {code:InstallScopeParameter}
@@ -113,9 +114,11 @@ Name: "{autodesktop}\{#MyShortcutName}"; Filename: "{app}\SoundConvertClient.exe
 Type: files; Name: "{autodesktop}\{#MyShortcutName}.lnk"; Tasks: not desktopicon
 
 [Run]
-Filename: "{app}\SoundConvertClient.exe"; Description: "{cm:LaunchProgram,SoundConvertClient}"; WorkingDir: "{app}"; Flags: nowait postinstall skipifsilent runasoriginaluser
+Filename: "{app}\SoundConvertClient.exe"; Description: "{cm:LaunchProgram,SoundConvertClient}"; WorkingDir: "{app}"; Flags: nowait postinstall skipifsilent runasoriginaluser; Check: IsWindows10OrLater
 
 [CustomMessages]
+chinesesimplified.LegacyRuntimeWarning=可以继续安装，但客户端和后台音频引擎使用的 .NET 10 不支持当前 Windows 版本。安装完成后不会自动启动程序。
+english.LegacyRuntimeWarning=You can continue installing, but the .NET 10 runtime used by the client and audio engine does not support this version of Windows. Setup will skip launching the client.
 chinesesimplified.CloseForUpdate=安装目录中的程序正在使用。是否退出 USB 音频桥接工具并停止后台，然后继续安装？播放和麦克风连接将中断。
 english.CloseForUpdate=The installed application is in use. Exit USB Audio Bridge and stop its engine to continue installing? Playback and microphone connections will stop.
 chinesesimplified.UpdateBlocked=无法替换安装目录中的程序文件。请等待固件写入或 USB 配网完成，从托盘退出前台和后台，然后重试。%n%1
@@ -161,6 +164,13 @@ var
   InstalledDirectory, InstalledVersion: String;
   ExistingInstallation, UpdateMode, DeleteConfigSelected: Boolean;
   ConfigDirectories: TStringList;
+
+function IsWindows10OrLater: Boolean;
+var Version: TWindowsVersion;
+begin
+  GetWindowsVersionEx(Version);
+  Result := Version.Major >= 10;
+end;
 
 function HasParameter(const Value: String): Boolean;
 var I: Integer;
@@ -231,6 +241,7 @@ end;
 
 procedure InitializeWizard;
 begin
+  if not IsWindows10OrLater then Log(CustomMessage('LegacyRuntimeWarning'));
   if ExistingInstallation and (not WizardSilent) and (not UpdateMode) then
     CreateOutputMsgPage(wpWelcome, CustomMessage('MaintenanceTitle'),
       CustomMessage('MaintenanceDescription'), FmtMessage(CustomMessage('MaintenanceDetails'), [
@@ -252,6 +263,9 @@ begin
       WizardForm.NextButton.Caption := CustomMessage('Repair')
     else WizardForm.NextButton.Caption := CustomMessage('Upgrade');
   end;
+  if (CurPageID = wpReady) and (not IsWindows10OrLater) then
+    WizardForm.ReadyMemo.Text := CustomMessage('LegacyRuntimeWarning') + #13#10#13#10 +
+      WizardForm.ReadyMemo.Text;
 end;
 
 // Opening for write without truncation also detects image locks in other sessions.

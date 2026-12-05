@@ -4,6 +4,11 @@
 
 USB 固件随安装包落到程序目录的 `Firmware/<固件版本>/`。烧写窗口优先按已连接或选中的板型读取最新应用 UF2；没有板型记录时默认选无线板。也可用板型按钮或「选择其他 UF2」更换。无线首次分区表单独选择。无线和有线版本分别由 `FIRMWARE_VERSION`、`WIRED_FIRMWARE_VERSION` 决定。
 
+## Windows 版本要求
+
+- 安装器允许在 Windows 7 及以上的 x64 系统上安装。`MinVersion=6.1` 不要求 Windows 7 SP1，架构限制仍为 `x64os`。
+- 客户端和后台音频引擎内置 .NET 10。Windows 7、8 和 8.1 不在 [微软支持的系统列表](https://github.com/dotnet/core/blob/main/release-notes/10.0/supported-os.md) 中。在这些系统上，安装器会提示运行限制并跳过安装后启动。要运行软件，请选用列表中受支持的 Windows 10 或 Windows 11 x64 版本。
+
 ## 编译
 
 使用 Inno Setup **6.7.3 或更高版本**，从已发布的软件目录打包，在仓库根目录运行：
