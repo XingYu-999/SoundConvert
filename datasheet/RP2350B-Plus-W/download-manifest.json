@@ -1,0 +1,65 @@
+[
+  {
+    "file": "waveshare-wiki.html",
+    "url": "https://www.waveshare.net/wiki/RP2350B-Plus-W",
+    "retrieved_utc": "2026-10-24T14:12:53.221447+00:00",
+    "final_url": "https://www.waveshare.net/wiki/RP2350B-Plus-W",
+    "status": "ok",
+    "bytes": 86477,
+    "sha256": "ee96f2ed7251ca77c888ae93f4b5cb9a830051db1ddec5a9390245cf374a6188"
+  },
+  {
+    "file": "RP2350B-Plus-W.pdf",
+    "url": "https://www.waveshare.net/w/upload/c/cd/RP2350B-Plus-W.pdf",
+    "retrieved_utc": "2026-10-24T14:12:53.221447+00:00",
+    "final_url": "https://www.waveshare.net/w/upload/c/cd/RP2350B-Plus-W.pdf",
+    "status": "ok",
+    "bytes": 69628,
+    "sha256": "50f6a3b510c340df3b229a9f10ca276bfe62c70a101e5f653c2826dc4132341a"
+  },
+  {
+    "file": "RP2350B-Plus-W.zip",
+    "url": "https://www.waveshare.net/w/upload/3/3e/RP2350B-Plus-W.zip",
+    "retrieved_utc": "2026-10-24T14:12:53.222483+00:00",
+    "final_url": "https://www.waveshare.net/w/upload/3/3e/RP2350B-Plus-W.zip",
+    "status": "ok",
+    "bytes": 1365896,
+    "sha256": "dde17e2e26ad0d494cda74aaac14d3daa044c8c95253ba09d0ec103fbbe8bfe9"
+  },
+  {
+    "file": "rp2350-datasheet.pdf",
+    "url": "https://datasheets.raspberrypi.com/rp2350/rp2350-datasheet.pdf",
+    "retrieved_utc": "2026-10-24T14:12:53.222483+00:00",
+    "final_url": "https://pip-assets.raspberrypi.com/categories/1214-rp2350/documents/RP-008373-DS-3-rp2350-datasheet.pdf",
+    "status": "ok",
+    "bytes": 11094994,
+    "sha256": "a638d6780da919162660691bfa02c6dcf7c2a0b6e9f18e2d7519c80b664a2e39"
+  },
+  {
+    "file": "hardware-design-with-rp2350.pdf",
+    "url": "https://datasheets.raspberrypi.com/rp2350/hardware-design-with-rp2350.pdf",
+    "retrieved_utc": "2026-10-24T14:12:53.222483+00:00",
+    "final_url": "https://pip-assets.raspberrypi.com/categories/1214-rp2350/documents/RP-008280-DS-2-hardware-design-with-rp2350.pdf",
+    "status": "ok",
+    "bytes": 8543080,
+    "sha256": "cef88bc7d87e67b4262ee15f2b94b03566667143f4e8daf6931828bef6408059"
+  },
+  {
+    "file": "pico-c-sdk.pdf",
+    "url": "https://datasheets.raspberrypi.com/pico/raspberry-pi-pico-c-sdk.pdf",
+    "retrieved_utc": "2026-10-24T14:12:53.222483+00:00",
+    "final_url": "https://pip-assets.raspberrypi.com/categories/609-microcontroller-boards/documents/RP-009085-KB-4-raspberry-pi-pico-c-sdk.pdf",
+    "status": "ok",
+    "bytes": 6297830,
+    "sha256": "93d3befbac8c07bfa08704437f29060ed4100cad5bd256d41a9d5fbe3f82fa31"
+  },
+  {
+    "file": "radio-module-2-datasheet.pdf",
+    "url": "https://pip-assets.raspberrypi.com/categories/1216-raspberry-pi-radio-module-2/documents/RP-008943-DS-6-Radio%20Module%202%20Datasheet.pdf",
+    "retrieved_utc": "2026-10-24T14:14:04.498211+00:00",
+    "final_url": "https://pip-assets.raspberrypi.com/categories/1216-raspberry-pi-radio-module-2/documents/RP-008943-DS-7-Radio%20Module%202%20Datasheet.pdf",
+    "status": "ok",
+    "bytes": 3450139,
+    "sha256": "0f611d884ce6cbc3dae5d7eb5f30ffbda5e2ec0632086c338dff4f2e74fc4007"
+  }
+]

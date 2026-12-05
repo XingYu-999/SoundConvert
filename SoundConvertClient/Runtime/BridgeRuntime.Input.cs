@@ -41,7 +41,7 @@ public sealed partial class BridgeRuntime
     public string BoardCaptureStatus{get=>boardCaptureStatus;private set=>Set(ref boardCaptureStatus,value);}public string BoardCaptureFormat{get=>boardCaptureFormat;private set=>Set(ref boardCaptureFormat,value);}
     public string MicrophoneDiagnostics{get=>microphoneDiagnostics;private set=>Set(ref microphoneDiagnostics,value);}
     public bool IsMicrophoneSending=>microphoneSender is not null&&microphoneSender.Fault is null;
-    public bool CanStartMicrophone=>IsConnected&&CanManage&&MicrophoneSupported&&UsbState=="RUNNING"&&inputSnapshot?.SupportedMask>0&&!InputDetecting&&!IsBusy&&!inputSelectionPending;
+    public bool CanStartMicrophone=>!BluetoothPath&&IsConnected&&CanManage&&MicrophoneSupported&&UsbState=="RUNNING"&&inputSnapshot?.SupportedMask>0&&!InputDetecting&&!IsBusy&&!inputSelectionPending;
     public bool MicrophonePlaybackFirst{get=>microphonePlaybackFirst;set=>Set(ref microphonePlaybackFirst,value);}
     public double MicrophoneGain{get=>microphoneGain;set{Set(ref microphoneGain,Math.Clamp(value,0,100));if(microphoneSender is {}s)s.Gain=(float)microphoneGain/100;}}
     public bool MicrophoneMuted{get=>microphoneMuted;set{Set(ref microphoneMuted,value);if(microphoneSender is {}s)s.Mute=value;}}
@@ -58,7 +58,8 @@ public sealed partial class BridgeRuntime
         inputMeterTimer.Tick+=(_,_)=>{UpdateInputPeak();UpdateLevelMeters();};inputMeterTimer.Start();
     }
     void SetCaptureDraft(uint mask){foreach(var x in CaptureFormatOptions)x.Selected=(mask&x.Bit)!=0;}
-    public void RefreshInputs(){inputRefreshing=true;try{string? previous=SelectedInput?.Id;ReplaceEndpoints(Inputs,inputControl.Endpoints().Where(x=>x.IsSystemDefault||!IsBoardInput(x)));SelectedInput=Inputs.FirstOrDefault(x=>x.Id==previous)??(initializing&&previous is null?Inputs.FirstOrDefault():null);}finally{inputRefreshing=false;}}
+    public void RefreshInputs() => ApplyInputEndpoints(inputControl.Endpoints());
+    void ApplyInputEndpoints(IReadOnlyList<InputEndpoint> endpoints){inputRefreshing=true;try{string? previous=SelectedInput?.Id;ReplaceEndpoints(Inputs,endpoints.Where(x=>x.IsSystemDefault||!IsBoardInput(x)));SelectedInput=Inputs.FirstOrDefault(x=>x.Id==previous)??(initializing&&previous is null?Inputs.FirstOrDefault():null);}finally{inputRefreshing=false;}}
     bool IsBoardInput(InputEndpoint x)=>x.DeviceId is {} id&&(x.Name.Contains("W5500-EVB-Pico2",StringComparison.OrdinalIgnoreCase)||(!string.IsNullOrWhiteSpace(committedProductName)&&committedProductName.Length>=4&&x.Name.Contains(committedProductName,StringComparison.OrdinalIgnoreCase))||(inputControl is WindowsInputAudioControl&&UsbEndpointIdentity.IsBoardOrUnverified(id,UsbSerial)));
     void RefreshInputOptions(){foreach(var x in CaptureFormatOptions){bool allowed=inputSnapshot is not null&&(inputSnapshot.SupportedMask&x.Bit)!=0;x.CanSelect=CanEditUsb&&MicrophoneSupported&&(allowed||x.Selected);x.Hint=allowed?"可由当前电脑输入源发送":"高于当前输入源格式，或源格式尚未检测";}Changed(nameof(CapturePolicyHint));Changed(nameof(CanStartMicrophone));Changed(nameof(IsMicrophoneSending));RefreshCommandStates();}
     void InputSelectionChanged(){inputSelectionPending=!initializing&&!inputRefreshing;if(!inputSelectionPending)inputSnapshot=null;InputFormat=inputSelectionPending?"正在切换输入设备…":"正在读取输入源…";Changed(nameof(InputName));RefreshInputOptions();if(!inputSelectionPending)return;inputChangeCancellation?.Cancel();inputChangeCancellation?.Dispose();inputChangeCancellation=new();_=ChangeInputLater(inputChangeCancellation.Token);}
@@ -107,6 +108,7 @@ public sealed partial class BridgeRuntime
     async Task StartMicrophone(){EnsureOwner();microphoneIntent=true;try{captureReconfiguring=true;await RefreshInputState();await ApplyOutputFormats();captureReconfiguring=false;await StartMicrophoneCore();}catch{microphoneIntent=false;throw;}finally{captureReconfiguring=false;}}
     async Task StartMicrophoneCore()
     {
+        RequireAudioTransport();
         if(microphoneSender is not null||captureReconfiguring)return;if(!MicrophoneSupported||SelectedInput?.DeviceId is not {} endpoint||inputSnapshot is null||IsBoardInput(SelectedInput))throw new InvalidOperationException("请选择可用的电脑麦克风，不能使用开发板自己的录音端点。");
         MicrophoneSender? sender=null;IInputCapture? capture=null;
         try{var ports=udpPorts;EnsureBoardUdpPort(ports.BoardCapture,49163);capture=inputControl.CreateCapture(endpoint);sender=new MicrophoneSender(Session,capture.SampleRate,inputSnapshot.PrecisionBits,LocalAddress,ports.SoftwareCapture,MicrophonePlaybackFirst,ports.BoardCapture){Gain=(float)MicrophoneGain/100,Mute=MicrophoneMuted};if(capture is ISpanInputCapture spanCapture)spanCapture.SpanSamples+=sender.Push;else capture.Samples+=sender.PushArray;await sender.StartAsync();capture.Start();microphoneSender=sender;microphoneCapture=capture;activeCaptureUdpPorts=ports;RefreshUdpPortStatus();InputStatus="电脑输入源采集中";RefreshInputOptions();}

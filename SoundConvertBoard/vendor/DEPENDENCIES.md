@@ -10,6 +10,7 @@ firmware or evidence of its correctness.
 | cJSON | `6d9f2443ab071f86e5d9b43025a40929ec41c46c` | MIT, `cJSON/LICENSE` | `cJSON.c`, nesting limit 16, fixed 32 KiB arena |
 | TinyUSB | `2f675abdd182163d03d4b25b47ad03497da23b1a` | MIT | Device stack and UAC1 implementation from the existing `D:/GithubClone/tinyusb` checkout |
 | Raspberry Pi Pico SDK | 2.3.1 | BSD-3-Clause and component licenses | RP2350 HAL, dual core, hardware randomness, safe flash, UART and watchdog |
+| Bluedroid SBC encoder | Pico SDK 2.3.1 BTstack submodule, `3rd-party/bluedroid/encoder` | Apache-2.0, Copyright 1999–2012 Broadcom Corporation | SBC encoding for UDP playback |
 | Mbed TLS | `0bebf8b8c7f07abe3571ded48a11aa907a1ffb20` (SDK 2.3.1 submodule) | Apache-2.0 OR GPL-2.0-or-later, see SDK copy | SHA-256, Base64, constant-time helpers and zeroization only |
 
 ## Local TinyUSB diagnostic extension (V0.1.0)

@@ -51,7 +51,7 @@
         "type": "Project",
         "dependencies": {
           "NAudio": "[2.2.1, )",
-          "UsbAudioBridge.Core": "[0.11.6, )"
+          "UsbAudioBridge.Core": "[0.13.0, )"
         }
       },
       "usbaudiobridge.core": {

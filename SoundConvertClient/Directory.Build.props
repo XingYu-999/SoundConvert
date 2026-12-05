@@ -1,1 +1,6 @@
-<Project><PropertyGroup><Nullable>enable</Nullable><ImplicitUsings>enable</ImplicitUsings><LangVersion>latest</LangVersion><RestorePackagesWithLockFile>true</RestorePackagesWithLockFile><NuGetLockFilePath Condition="'$(RuntimeIdentifier)' != ''">$(MSBuildProjectDirectory)/packages.$(RuntimeIdentifier).lock.json</NuGetLockFilePath><Version>$([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)../VERSION').Trim())</Version><AssemblyVersion>$(Version).0</AssemblyVersion><FileVersion>$(Version).0</FileVersion><InformationalVersion>V$(Version)</InformationalVersion></PropertyGroup></Project>
+<Project><PropertyGroup><Nullable>enable</Nullable><ImplicitUsings>enable</ImplicitUsings><LangVersion>latest</LangVersion><RestorePackagesWithLockFile>true</RestorePackagesWithLockFile><NuGetLockFilePath Condition="'$(RuntimeIdentifier)' != ''">$(MSBuildProjectDirectory)/packages.$(RuntimeIdentifier).lock.json</NuGetLockFilePath><Version>$([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)../VERSION').Trim())</Version><AssemblyVersion>$(Version).0</AssemblyVersion><FileVersion>$(Version).0</FileVersion><InformationalVersion>V$(Version)</InformationalVersion></PropertyGroup>
+  <PropertyGroup>
+    <FirmwareVersion>$([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)../FIRMWARE_VERSION').Trim())</FirmwareVersion>
+    <WiredFirmwareVersion>$([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)../WIRED_FIRMWARE_VERSION').Trim())</WiredFirmwareVersion>
+  </PropertyGroup>
+</Project>

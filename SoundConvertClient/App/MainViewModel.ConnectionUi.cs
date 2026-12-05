@@ -45,6 +45,15 @@ public sealed partial class MainViewModel
     public string InputModeHint => Get<string>(nameof(InputModeHint));
     public bool HasInputModeHint => Get<bool>(nameof(HasInputModeHint));
     public ICommand ApplyOutputSettingsCommand => Command(nameof(ApplyOutputSettingsCommand));
+    public bool WirelessSupported=>Get<bool>(nameof(WirelessSupported));
+    public string PcWifiNeedsKey=>Get<string>(nameof(PcWifiNeedsKey));
+    public bool WifiAutoFollow=>Get<bool>(nameof(WifiAutoFollow));
+    public string WifiStatus=>Get<string>(nameof(WifiStatus));
+    public async Task<string> WifiActionAsync(string identity,string action,JsonElement args){
+        var response=await client.RequestAsync(new("wifi",action,EngineProtocol.Json(new{identity,args})));
+        if(!response.Ok)throw new IOException(response.Error??"无线设置失败。");
+        return response.Result??"";
+    }
     public ICommand ManualConnectCommand => Command(nameof(ManualConnectCommand));
     public ICommand ConnectDeviceCommand => Command(nameof(ConnectDeviceCommand));
     public ICommand ConfigureDeviceCommand => Command(nameof(ConfigureDeviceCommand));

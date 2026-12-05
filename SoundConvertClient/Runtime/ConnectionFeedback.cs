@@ -5,6 +5,12 @@ namespace SoundConvertClient;
 
 public static class ConnectionFeedback
 {
+    public static string DiscoveryProgress(NetworkAdapterInfo? adapter) => adapter switch
+    {
+        null => "请先选择网卡或蓝牙。",
+        { IsBluetooth: true } => "正在通过蓝牙搜索附近的 SoundConvert 设备…",
+        _ => $"正在使用 UDP 广播搜索设备（{adapter.Name}）…"
+    };
     public static string Message(Exception error)=>error is OperationCanceledException?"操作已取消。":Normalize(error.Message);
     public static string Normalize(string text)=>text.Replace("The operation was canceled.","操作已取消。",StringComparison.OrdinalIgnoreCase)
         .Replace("A task was canceled.","操作已取消。",StringComparison.OrdinalIgnoreCase)

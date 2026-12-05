@@ -1,0 +1,26 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:vm="using:SoundConvertClient" x:Class="SoundConvertClient.Views.WirelessSettings" x:DataType="vm:IBridgeView">
+  <Border Classes="card">
+    <StackPanel Spacing="10">
+      <TextBlock Classes="section" Text="开发板 Wi-Fi"/>
+      <TextBlock Text="{Binding WifiStatus}" TextWrapping="Wrap"/>
+      <StackPanel Name="Editor" Spacing="8" IsEnabled="{Binding CanManage}">
+        <CheckBox Name="Follow" IsChecked="{Binding WifiAutoFollow, Mode=OneWay}" Click="FollowClicked" Content="自动连接电脑所在的 Wi-Fi"/>
+        <TextBlock Classes="caption" Text="支持 2.4 GHz 开放网络和 WPA2 个人网络。首次加入加密网络需要密码。手动切换到与电脑不同的网络后，将暂停自动跟随。"/>
+        <WrapPanel>
+          <Button Content="搜索 Wi-Fi" Click="ScanClicked" Margin="0,0,8,4"/>
+          <ComboBox Name="Networks" PlaceholderText="选择开发板附近的网络" MinWidth="240" MaxWidth="430" SelectionChanged="NetworkSelected"/>
+        </WrapPanel>
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+          <TextBox Name="Ssid" PlaceholderText="Wi-Fi 名称（可手动输入隐藏网络）" AutomationProperties.Name="Wi-Fi 名称"/>
+          <ComboBox Grid.Column="1" Name="Security" SelectedIndex="0" AutomationProperties.Name="Wi-Fi 安全模式"><ComboBoxItem>WPA2 个人网络</ComboBoxItem><ComboBoxItem>开放网络</ComboBoxItem></ComboBox>
+        </Grid>
+        <TextBox Name="Password" PasswordChar="●" PlaceholderText="Wi-Fi 密码" AutomationProperties.Name="Wi-Fi 密码"/>
+        <WrapPanel>
+          <Button Click="JoinClicked" Content="连接所选 Wi-Fi" Margin="0,0,8,4"/>
+          <Button Click="JoinPcClicked" IsVisible="{Binding PcWifiNeedsKey, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" Content="用此密码加入电脑 Wi-Fi"/>
+        </WrapPanel>
+        <TextBlock Name="Feedback" Classes="caption" TextWrapping="Wrap"/>
+      </StackPanel>
+    </StackPanel>
+  </Border>
+</UserControl>

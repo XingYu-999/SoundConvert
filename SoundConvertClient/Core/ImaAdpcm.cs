@@ -1,7 +1,19 @@
 using System.Buffers.Binary;
 namespace UsbAudioBridge;
 
-public enum AudioTransportCodec { Pcm, ImaAdpcm }
+public enum AudioTransportCodec { Pcm, ImaAdpcm, Sbc }
+
+public static class AudioTransportCodecs
+{
+    public static string WireName(this AudioTransportCodec codec) => codec switch
+    {
+        AudioTransportCodec.Pcm => "pcm", AudioTransportCodec.ImaAdpcm => "ima_adpcm",
+        AudioTransportCodec.Sbc => "sbc", _ => throw new ArgumentOutOfRangeException(nameof(codec))
+    };
+
+    public static int PacketFrames(this AudioTransportCodec codec, AudioFormat format) =>
+        codec == AudioTransportCodec.Sbc ? SbcDecoder.Frames : format.PacketFrames;
+}
 
 /// <summary>UAB packet-local stereo IMA, 4-bit differential codes from quantized 16-bit PCM; not WAV/RTP framing.</summary>
 public static class ImaAdpcm

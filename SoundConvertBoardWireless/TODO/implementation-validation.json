@@ -1,0 +1,840 @@
+{
+  "started_at_utc": "2026-10-24T15:38:55.427560+00:00",
+  "scope": "Offline software/build checks only; no physical board, serial, flash or audio acceptance",
+  "release_ready": false,
+  "run_directory": "D:\\Github\\SoundConvert\\SoundConvertBoardWireless\\artifacts\\wireless\\20261024T153855Z",
+  "checks": [
+    {
+      "id": "L1-L2-wireless-build-host",
+      "status": "PASS",
+      "exit_code": 0,
+      "started_at_utc": "2026-10-24T15:38:55.428562+00:00",
+      "duration_seconds": 13.672,
+      "log": "D:\\Github\\SoundConvert\\SoundConvertBoardWireless\\artifacts\\wireless\\20261024T153855Z\\L1-L2-wireless-build-host.log"
+    },
+    {
+      "id": "L2-usb-only-build",
+      "status": "PASS",
+      "exit_code": 0,
+      "started_at_utc": "2026-10-24T15:39:09.093144+00:00",
+      "duration_seconds": 6.312,
+      "log": "D:\\Github\\SoundConvert\\SoundConvertBoardWireless\\artifacts\\wireless\\20261024T153855Z\\L2-usb-only-build.log"
+    },
+    {
+      "id": "L2-wired-reference-configure",
+      "status": "PASS",
+      "exit_code": 0,
+      "started_at_utc": "2026-10-24T15:39:15.407389+00:00",
+      "duration_seconds": 1.031,
+      "log": "D:\\Github\\SoundConvert\\SoundConvertBoardWireless\\artifacts\\wireless\\20261024T153855Z\\L2-wired-reference-configure.log"
+    },
+    {
+      "id": "L2-wired-reference-build",
+      "status": "PASS",
+      "exit_code": 0,
+      "started_at_utc": "2026-10-24T15:39:16.435708+00:00",
+      "duration_seconds": 1.188,
+      "log": "D:\\Github\\SoundConvert\\SoundConvertBoardWireless\\artifacts\\wireless\\20261024T153855Z\\L2-wired-reference-build.log"
+    },
+    {
+      "id": "B02-uf2-negative-tests",
+      "status": "PASS",
+      "exit_code": 0,
+      "started_at_utc": "2026-10-24T15:39:17.631599+00:00",
+      "duration_seconds": 0.109,
+      "log": "D:\\Github\\SoundConvert\\SoundConvertBoardWireless\\artifacts\\wireless\\20261024T153855Z\\B02-uf2-negative-tests.log"
+    },
+    {
+      "id": "L2-client-build",
+      "status": "PASS",
+      "exit_code": 0,
+      "started_at_utc": "2026-10-24T15:39:17.742181+00:00",
+      "duration_seconds": 10.985,
+      "log": "D:\\Github\\SoundConvert\\SoundConvertBoardWireless\\artifacts\\wireless\\20261024T153855Z\\L2-client-build.log"
+    },
+    {
+      "id": "L1-L3-client-regression",
+      "status": "PASS",
+      "exit_code": 0,
+      "started_at_utc": "2026-10-24T15:39:28.714411+00:00",
+      "duration_seconds": 4.484,
+      "log": "D:\\Github\\SoundConvert\\SoundConvertBoardWireless\\artifacts\\wireless\\20261024T153855Z\\L1-L3-client-regression.log"
+    },
+    {
+      "id": "W01-window-layout",
+      "status": "PASS",
+      "exit_code": 0,
+      "started_at_utc": "2026-10-24T15:39:33.206338+00:00",
+      "duration_seconds": 3.797,
+      "log": "D:\\Github\\SoundConvert\\SoundConvertBoardWireless\\artifacts\\wireless\\20261024T153855Z\\W01-window-layout.log"
+    },
+    {
+      "id": "L0-document-archive",
+      "status": "PASS",
+      "exit_code": 0,
+      "started_at_utc": "2026-10-24T15:39:37.004154+00:00",
+      "duration_seconds": 0.5,
+      "log": "D:\\Github\\SoundConvert\\SoundConvertBoardWireless\\artifacts\\wireless\\20261024T153855Z\\L0-document-archive.log"
+    },
+    {
+      "id": "B00-wired-sources-unchanged",
+      "status": "PASS",
+      "files": 7
+    },
+    {
+      "id": "L4-physical-USB-CDC",
+      "status": "SKIP",
+      "reason": "Development board has not arrived; physical hardware/AP/host/fixture acceptance pending."
+    },
+    {
+      "id": "L4-WiFi-AP-DHCP-ACD",
+      "status": "SKIP",
+      "reason": "Development board has not arrived; physical hardware/AP/host/fixture acceptance pending."
+    },
+    {
+      "id": "L4-real-power-cuts",
+      "status": "SKIP",
+      "reason": "Development board has not arrived; physical hardware/AP/host/fixture acceptance pending."
+    },
+    {
+      "id": "L5-48k16-duplex-8hours",
+      "status": "SKIP",
+      "reason": "Development board has not arrived; physical hardware/AP/host/fixture acceptance pending."
+    },
+    {
+      "id": "L5-latency-power-temperature",
+      "status": "SKIP",
+      "reason": "Development board has not arrived; physical hardware/AP/host/fixture acceptance pending."
+    }
+  ],
+  "source_files": [
+    {
+      "file": "SoundConvertBoardWireless/board/board_config.c",
+      "sha256": "bc9f54a385ee99e673b99d5c1adea63b6a2b4288b406936abda495ee2134f9f2"
+    },
+    {
+      "file": "SoundConvertBoardWireless/board/board_config.h",
+      "sha256": "97c0984fb849389325b07b2c0f7813beae417c28e4ffa7cd93519c269cfe13a4"
+    },
+    {
+      "file": "SoundConvertBoardWireless/board/waveshare_rp2350b_plus_w.h",
+      "sha256": "b8b8218f442a350d55276f096f3e1688dd32406ae32cf09ba8a9c66916cf3c57"
+    },
+    {
+      "file": "SoundConvertBoardWireless/CMakeLists.txt",
+      "sha256": "c7671749f25a57aab39db726257cd7ddafaea75ea51a9f0f098272e088508c92"
+    },
+    {
+      "file": "SoundConvertBoardWireless/config/uab_config_service.c",
+      "sha256": "81ed247517dc619bc766a3241b0f7dea10ce8543ef1f424e8e8776fabecc9cd9"
+    },
+    {
+      "file": "SoundConvertBoardWireless/config/uab_config_service.h",
+      "sha256": "86b144ec6c551b7610eb2527cf18605f5f92186b840735b036639b3252dff8da"
+    },
+    {
+      "file": "SoundConvertBoardWireless/config/uab_wifi_config.c",
+      "sha256": "9c287040c99a63705fe172d0c0be4bfb67021a592c9a2db027a86670214bb3c6"
+    },
+    {
+      "file": "SoundConvertBoardWireless/config/uab_wifi_config.h",
+      "sha256": "b209042c2d7a935fe4ebfc82fd539637f1af9219252578482646b63f6355d40c"
+    },
+    {
+      "file": "SoundConvertBoardWireless/linker/layout_assert.ld",
+      "sha256": "cc0d0f45a27f3e6a33516fc66ebba410f0a653e6fa57da84be4dbf6f7a8d3719"
+    },
+    {
+      "file": "SoundConvertBoardWireless/linker/pico_flash_region.ld",
+      "sha256": "b81305836458a536e9cce7d878e29717de2061d2918d57f09600a7e67303e855"
+    },
+    {
+      "file": "SoundConvertBoardWireless/local_pairing.h",
+      "sha256": "2c2d999c700b4a1f0e4a01da1e2a6c1af0e69cbc596673a131d66e1c27f0255a"
+    },
+    {
+      "file": "SoundConvertBoardWireless/lwipopts.h",
+      "sha256": "84dff9d0c2ba4de4721426cbb9fa108f1f1bd6b3c4816da32014a4945eca7270"
+    },
+    {
+      "file": "SoundConvertBoardWireless/net/uab_net.h",
+      "sha256": "85db93d4e91385a9d45ca4ac8d57c82e4464b6d5995931b79c82943d0437c987"
+    },
+    {
+      "file": "SoundConvertBoardWireless/net/uab_net_cyw43.c",
+      "sha256": "ddbe2aa32f35316ab2dfc15ab4f6c034c909803c80508364aed5e7d67ea68e48"
+    },
+    {
+      "file": "SoundConvertBoardWireless/protocol/uab_provision_frame.c",
+      "sha256": "1596e637155b3c82d24087738680e1a85f91fdde766823b5960b143bde465f35"
+    },
+    {
+      "file": "SoundConvertBoardWireless/protocol/uab_provision_frame.h",
+      "sha256": "e877261fb0c36cb1a812b7efa7ceeab9e09e759d9e5633c0bee009cd1187398b"
+    },
+    {
+      "file": "SoundConvertBoardWireless/SoundConvertBoard.c",
+      "sha256": "f5477735c691fcc468480d91e916c579149c839b87f753dff7226421b7baed5a"
+    },
+    {
+      "file": "SoundConvertBoardWireless/tests/audio_fec_host_test.c",
+      "sha256": "a5aad8fdc22983dec12cb242e658db4f2a68c4fba589ec5e5669cf971d285d2f"
+    },
+    {
+      "file": "SoundConvertBoardWireless/tests/audio_packet_host_test.c",
+      "sha256": "d3ead05cc0e4925790d45d011de91f1620653837cc15630da28e4fcbc02df9f0"
+    },
+    {
+      "file": "SoundConvertBoardWireless/tests/audio_tx_host_test.c",
+      "sha256": "71b337fef69b06a679d34a266746411b72fc7591afcb879f94ab5a350a6b13c6"
+    },
+    {
+      "file": "SoundConvertBoardWireless/tests/boot_host_test.c",
+      "sha256": "d71a11749fade47695729da2316a1c94abf1d1f4f1ebb514ecdc3eb93c4b49e9"
+    },
+    {
+      "file": "SoundConvertBoardWireless/tests/capture_reorder_host_test.c",
+      "sha256": "7545c1bc5e7518226c9825d6c465ff8e8af0f17c626083707abcd8873e983ff6"
+    },
+    {
+      "file": "SoundConvertBoardWireless/tests/check_usb_descriptors.py",
+      "sha256": "67b6019ee1e7a8b92279d554c1402233dff05a0f9b347bf21be6282f5d712c0d"
+    },
+    {
+      "file": "SoundConvertBoardWireless/tests/clock_capture_service_host_test.c",
+      "sha256": "62f534885c79822a9e476074b78abe3b96a97abde77675b0329856eb1cf4a375"
+    },
+    {
+      "file": "SoundConvertBoardWireless/tests/clock_observation_host_test.c",
+      "sha256": "1af8325bb8f6dd6cd0011b9cc2bb5d1ffbd9b09650c2974d2a31fd1058197cb2"
+    },
+    {
+      "file": "SoundConvertBoardWireless/tests/clock_spi_frame_host_test.c",
+      "sha256": "9fd1b02b51ca02a91855001a7e9fe73aa0f7330c155d7075241e13ed349c76dd"
+    },
+    {
+      "file": "SoundConvertBoardWireless/tests/clock_udp_rx_host_test.c",
+      "sha256": "c137bc15c76fa88c0c1e0088efde35583875c62fd6ec9807f91106e7677e9362"
+    },
+    {
+      "file": "SoundConvertBoardWireless/tests/config_service_host_test.c",
+      "sha256": "71b83f228ab02810ab98152e9838db26ef02220327af75ca0df5061b97e93ed3"
+    },
+    {
+      "file": "SoundConvertBoardWireless/tests/config_store_host_test.c",
+      "sha256": "6a43131a19205127943baddb944ed7cbb9973753387e0ca043dd1d8684e515cf"
+    },
+    {
+      "file": "SoundConvertBoardWireless/tests/crypto_host_test.c",
+      "sha256": "0a5126f84f8e4af02343c712010052cc88bc75e5e840bc00264241f9ef6d8a5d"
+    },
+    {
+      "file": "SoundConvertBoardWireless/tests/dhcp_host_test.c",
+      "sha256": "ea9924fd16b82868cbf9d2c5b685061ea1b5f8cb43254cc750f238ff07efadd4"
+    },
+    {
+      "file": "SoundConvertBoardWireless/tests/ima_adpcm_host_test.c",
+      "sha256": "33c6517e5892c439621302799c5f99960985f5337faadc2b8ffe0ad42f6063e6"
+    },
+    {
+      "file": "SoundConvertBoardWireless/tests/indicator_host_test.c",
+      "sha256": "a5747b8e6250ebdc736ee0c116b7ec85e0a72d32fcd57b9984ef1eb92157e668"
+    },
+    {
+      "file": "SoundConvertBoardWireless/tests/indicator_stubs/hardware/pwm.h",
+      "sha256": "f229e137cca2793a87afcb65c6e821816fb7c328801c5d9fac16bc987d6ee623"
+    },
+    {
+      "file": "SoundConvertBoardWireless/tests/json_numeric_host_test.c",
+      "sha256": "e3162d08c70b9572e89e3c6250ef69f513923b201c2d2e26e44d81c95bf794f8"
+    },
+    {
+      "file": "SoundConvertBoardWireless/tests/net_cyw43_host_test.c",
+      "sha256": "8d30b82d3f173b8523e77a02db7c18c3bfd6fa69b28ae5c35ec5988ad1a91db1"
+    },
+    {
+      "file": "SoundConvertBoardWireless/tests/network_name_host_test.c",
+      "sha256": "4d93f3840638fd554db575b6953ce649d628c2858c222e4dd39ab6de78255e66"
+    },
+    {
+      "file": "SoundConvertBoardWireless/tests/network_stubs/pico/rand.h",
+      "sha256": "5d61667cc45c290006f61e45c79695dc42db312a51d8b8a1bddb89a3954a9826"
+    },
+    {
+      "file": "SoundConvertBoardWireless/tests/network_stubs/pico/stdlib.h",
+      "sha256": "263b02a68ea288d5405f576bd2aea12295c8b0fd63577423c7f43cfa32f634a8"
+    },
+    {
+      "file": "SoundConvertBoardWireless/tests/network_stubs/socket.h",
+      "sha256": "0e3b9938a8cf38b49b3c5a16998dd04f27bc67fe5b91cd399c112771c4c4fb1c"
+    },
+    {
+      "file": "SoundConvertBoardWireless/tests/provision_frame_host_test.c",
+      "sha256": "392c1e6606ba7744d0c93750019038e9d9b1de1c2dc2eab9b986ebe8192a6fdb"
+    },
+    {
+      "file": "SoundConvertBoardWireless/tests/Run-HostChecks.ps1",
+      "sha256": "76532ae5235f34a3776b3b4b83eb08df5a1a4636e391b705b3ef6661bb68c33d"
+    },
+    {
+      "file": "SoundConvertBoardWireless/tests/stubs/device/dcd.h",
+      "sha256": "dc99a2322d4219656239f4d0354546b09c65200691335a974119c5dfd6e649e1"
+    },
+    {
+      "file": "SoundConvertBoardWireless/tests/stubs/hardware/flash.h",
+      "sha256": "2b8ffc2257262755c1fa243a22013c77459ff1790e877cd9f9c95c0345b641c0"
+    },
+    {
+      "file": "SoundConvertBoardWireless/tests/stubs/hardware/regs/addressmap.h",
+      "sha256": "bbd9d6bd48e9252f8d6cd7c2bd610c15e962f78fe96979205afe174303476773"
+    },
+    {
+      "file": "SoundConvertBoardWireless/tests/stubs/hardware/watchdog.h",
+      "sha256": "c6711488a678d2dbe6dcd703df75f94797f7ce5a865eecab726b64674833855f"
+    },
+    {
+      "file": "SoundConvertBoardWireless/tests/stubs/microphone_stub.h",
+      "sha256": "2c387156adc2bae0df3c114a7f1c1f26aeb076656de6ae4cfa5163ebe9bf1487"
+    },
+    {
+      "file": "SoundConvertBoardWireless/tests/stubs/pico/critical_section.h",
+      "sha256": "e7a2b0052319cda0129e09a376f90bc6afcb8d3ec9caf47cb0d9fe128ee776ff"
+    },
+    {
+      "file": "SoundConvertBoardWireless/tests/stubs/pico/flash.h",
+      "sha256": "90b5b3ec4bf018c4b87fbd3ce16c3e7e7337d7f3e7acf366c6a9ab47163aabc1"
+    },
+    {
+      "file": "SoundConvertBoardWireless/tests/stubs/pico/stdlib.h",
+      "sha256": "bbdb5f602d1b9e736bcd29737298c99cbb1a1459227bdc4993612cf8f311267d"
+    },
+    {
+      "file": "SoundConvertBoardWireless/tests/stubs/tusb.h",
+      "sha256": "98c1100addee2a10c3e5527a775b278d93686af8603674d9700233ef477ee5d0"
+    },
+    {
+      "file": "SoundConvertBoardWireless/tests/test_artifacts.py",
+      "sha256": "a2543a359e448eb2564ceccb9eecfd04be190bcd2b9073799eb97cfb7241df9d"
+    },
+    {
+      "file": "SoundConvertBoardWireless/tests/udp_completion_host_test.c",
+      "sha256": "3a6750cf37333a7a70efd6561821eabf55235e03945adcecd38a678e697a9579"
+    },
+    {
+      "file": "SoundConvertBoardWireless/tests/udp_ports_host_test.c",
+      "sha256": "2f00dc5d2b6805b43e63603b4d44d13928576e8f0e12931c87f299b894c23b8f"
+    },
+    {
+      "file": "SoundConvertBoardWireless/tests/usb_audio_host_test.c",
+      "sha256": "41d1eeb92d52fae4ce994d76046a0ab673e8a3d56cf7424d23940a7ee5f21f42"
+    },
+    {
+      "file": "SoundConvertBoardWireless/tests/usb_control_notify_host_test.c",
+      "sha256": "aea78fa60a4d20525fdca1307ae2a8338b888e63437fddcb3216769606d4867d"
+    },
+    {
+      "file": "SoundConvertBoardWireless/tests/usb_descriptor_profiles_test.c",
+      "sha256": "8c20a4f927b1b8d5541808dd049a530e1678d3d9d1c9df6dcdbb2f81b3c5ef7c"
+    },
+    {
+      "file": "SoundConvertBoardWireless/tests/usb_host_control_host_test.c",
+      "sha256": "71ca915b67a5a07a65908b8afc82eca4340a60e09bb379fda78778bcb2e2b101"
+    },
+    {
+      "file": "SoundConvertBoardWireless/tests/usb_microphone_host_test.c",
+      "sha256": "c7032b79fc62ad8c23a78160bed3d38fcbba333be610f36464844b28311668f4"
+    },
+    {
+      "file": "SoundConvertBoardWireless/tests/usb_production_profiles_test.c",
+      "sha256": "4687abd651f050b7e2a326008398aedfcb11780e8904eb648fbee013abdff034"
+    },
+    {
+      "file": "SoundConvertBoardWireless/tests/usb_wireless_profiles_test.c",
+      "sha256": "0478630ba2fb3b3c0d4caadcd4eb26aef6da7ac27546de9d93219c66c77d7311"
+    },
+    {
+      "file": "SoundConvertBoardWireless/tests/watchdog_host_test.c",
+      "sha256": "94190e535393f86f4ef4bea9c0a5a6fb82525f956b3bc7f82a40d587de77e6c8"
+    },
+    {
+      "file": "SoundConvertBoardWireless/tests/wireless_boot_host_test.c",
+      "sha256": "1fb09d675ba3495faa106c8e8a3beaa9121387328674c410701fc945c98573fb"
+    },
+    {
+      "file": "SoundConvertBoardWireless/tests/wireless_stubs/fake_lwip.h",
+      "sha256": "957cdcf3f2b53e15fe2903222b7299cec9d28bbd098d82a0a4d1a6e41439f42f"
+    },
+    {
+      "file": "SoundConvertBoardWireless/tests/wireless_stubs/hardware/watchdog.h",
+      "sha256": "78a515eda2928c52aa0d6f14311ad67e08de6bd201985780d051eb88a4d83d48"
+    },
+    {
+      "file": "SoundConvertBoardWireless/tests/wireless_stubs/lwip/dhcp.h",
+      "sha256": "f2295e333cecfb5ea4f39fa8969158f9cbbc5f31f5a51652900842d5b8fdd0ac"
+    },
+    {
+      "file": "SoundConvertBoardWireless/tests/wireless_stubs/lwip/dns.h",
+      "sha256": "f2295e333cecfb5ea4f39fa8969158f9cbbc5f31f5a51652900842d5b8fdd0ac"
+    },
+    {
+      "file": "SoundConvertBoardWireless/tests/wireless_stubs/lwip/prot/dhcp.h",
+      "sha256": "f2295e333cecfb5ea4f39fa8969158f9cbbc5f31f5a51652900842d5b8fdd0ac"
+    },
+    {
+      "file": "SoundConvertBoardWireless/tests/wireless_stubs/lwip/tcp.h",
+      "sha256": "f2295e333cecfb5ea4f39fa8969158f9cbbc5f31f5a51652900842d5b8fdd0ac"
+    },
+    {
+      "file": "SoundConvertBoardWireless/tests/wireless_stubs/lwip/udp.h",
+      "sha256": "f2295e333cecfb5ea4f39fa8969158f9cbbc5f31f5a51652900842d5b8fdd0ac"
+    },
+    {
+      "file": "SoundConvertBoardWireless/tests/wireless_stubs/pico/cyw43_arch.h",
+      "sha256": "40cb6add96e5b203eb4572b4badffcceedfe54330b06e899c2afe9c3d9b7dbfe"
+    },
+    {
+      "file": "SoundConvertBoardWireless/tests/wireless_stubs/pico/rand.h",
+      "sha256": "90969a05e5c1f66e70721684899b43c8bd29e6fc3e9b6ffa4579fe199f42b50b"
+    },
+    {
+      "file": "SoundConvertBoardWireless/tests/wireless_stubs/pico/stdlib.h",
+      "sha256": "2e40598365a5aaf163fc74e4cba42c5b7dd2863093c6e36ba08ad09fb4001d0a"
+    },
+    {
+      "file": "SoundConvertBoardWireless/tools/Build-Wireless.ps1",
+      "sha256": "0ab9312bb3d9ab897c16bd28436f5a151d0ab1e9d460490491842158f452f81d"
+    },
+    {
+      "file": "SoundConvertBoardWireless/tools/check_dependencies.py",
+      "sha256": "00b202c92b6367d3cd09d971452cb2c7ff3378d2ea685c2d16e299abd18ebd30"
+    },
+    {
+      "file": "SoundConvertBoardWireless/tools/check_firmware.py",
+      "sha256": "c60ed897b070396d80feecafc16455ed7a1bec25b2093402c42b86ef47c33f9d"
+    },
+    {
+      "file": "SoundConvertBoardWireless/tools/Flash-Wireless.ps1",
+      "sha256": "79d2d9a66525f11c7939777bc61d31f28987657ef9b52ad38bcd43e6def23731"
+    },
+    {
+      "file": "SoundConvertBoardWireless/tools/run_validation.py",
+      "sha256": "d572aa8938e6fbfe75daedfd391b438f81903b6d8e5b534192c5aa980b5fb543"
+    },
+    {
+      "file": "SoundConvertBoardWireless/uab_audio_fec.c",
+      "sha256": "c79212d455fc96801ec06345d4917ee3fb251f38e8b4be721ce6ed4088ae8e1b"
+    },
+    {
+      "file": "SoundConvertBoardWireless/uab_audio_fec.h",
+      "sha256": "0f08930d50fef3f8c75c5f4ae2a05c0dc83ee78f82e6cb4591a267554a548cc6"
+    },
+    {
+      "file": "SoundConvertBoardWireless/uab_audio_packet.c",
+      "sha256": "8d3ebacc60beaa234f0b05c93184ca324bf004a43b0866c1f6f6b4584ddc1f62"
+    },
+    {
+      "file": "SoundConvertBoardWireless/uab_audio_packet.h",
+      "sha256": "3c50938480502aaac4c16eb23c375a546523490ce5228499d16b33715c762f56"
+    },
+    {
+      "file": "SoundConvertBoardWireless/uab_audio_tx.c",
+      "sha256": "a1433be583594ca31c64405228b1f730254b9aa461c5a97d204c7af2a83c9e1c"
+    },
+    {
+      "file": "SoundConvertBoardWireless/uab_audio_tx.h",
+      "sha256": "cd7b2cacd9820d9cebb7e0a971e31fdabca5cd60327ce3e27cd6319f49b57004"
+    },
+    {
+      "file": "SoundConvertBoardWireless/uab_boot.c",
+      "sha256": "cba1f9598d247d8de5ca5382b06a8b66a7ad4c53e5872f598167e97a9636128f"
+    },
+    {
+      "file": "SoundConvertBoardWireless/uab_boot.h",
+      "sha256": "09b5168f902c361e313ac172a60fba54d141e65041b6da5baa9ceb9613fb4e53"
+    },
+    {
+      "file": "SoundConvertBoardWireless/uab_capture_reorder.h",
+      "sha256": "89caecfe8f1c9f57c5eed914fbf4cc3600ff7be2fa23035ad0beaee492a7d1e4"
+    },
+    {
+      "file": "SoundConvertBoardWireless/uab_clock_capture_service.h",
+      "sha256": "d5e8a54c0b200475eb2474a7504fb3e349b47b04cea68a2d9ffcd6e68a6e920a"
+    },
+    {
+      "file": "SoundConvertBoardWireless/uab_clock_observation.c",
+      "sha256": "ac6e2542a6298e25d5dadcbd96a259ae06495ff7deb31f360d20484d1a736a28"
+    },
+    {
+      "file": "SoundConvertBoardWireless/uab_clock_observation.h",
+      "sha256": "76bd30d3a3a3737f26d55b443e8c31c6423391b82a9c264b3e97b648b372f25d"
+    },
+    {
+      "file": "SoundConvertBoardWireless/uab_clock_spi_frame.h",
+      "sha256": "3f8b872f8be39758795569aa3cd1141a5875e4dc06735f5688f234d11784c172"
+    },
+    {
+      "file": "SoundConvertBoardWireless/uab_clock_udp_rx.h",
+      "sha256": "cf6b7223270dbdb71b634f8e9c208f3b80be174989f5a0363fa2045ba6abb7cc"
+    },
+    {
+      "file": "SoundConvertBoardWireless/uab_config_store.c",
+      "sha256": "ec53d0b9e173333a121a5f15e6f086f96965f155eb4ccad09de2aed07b9d0c88"
+    },
+    {
+      "file": "SoundConvertBoardWireless/uab_config_store.h",
+      "sha256": "9bc1c945fc036beba840f8f36146e8cfae6e076b076fba362691f3b08277a4a1"
+    },
+    {
+      "file": "SoundConvertBoardWireless/uab_crypto.c",
+      "sha256": "0bb231257728f09ee67cd65ebb14977353056011b32dd29dd0da6d7e1c309668"
+    },
+    {
+      "file": "SoundConvertBoardWireless/uab_crypto.h",
+      "sha256": "fa712ac13c6a5dae12d74fcfd0a57cf7d1b7b938e0afdbe30654fb1e7f4e7a8c"
+    },
+    {
+      "file": "SoundConvertBoardWireless/uab_dhcp.c",
+      "sha256": "1c4988207e631a42495dd0a631723596a7166badc751ac1442d9020bd730128a"
+    },
+    {
+      "file": "SoundConvertBoardWireless/uab_ima_adpcm.h",
+      "sha256": "8ac5cd39c45c80718dfefe3a84b5ac35b06e64d4b88fda74ba6b105adbe47e44"
+    },
+    {
+      "file": "SoundConvertBoardWireless/uab_indicator.c",
+      "sha256": "43c798a67ce698a5219cfadc2cd33853bff9f65416195abeefb32c7520bad548"
+    },
+    {
+      "file": "SoundConvertBoardWireless/uab_indicator.h",
+      "sha256": "d70fd44258248e79721dd8b16e708ceab6206a8843ab4665c02f6bab6b498e67"
+    },
+    {
+      "file": "SoundConvertBoardWireless/uab_json_print.h",
+      "sha256": "e573699f13582a0700cdc75a0e2adc3a32c2019d34bca27c7493c11293867e3a"
+    },
+    {
+      "file": "SoundConvertBoardWireless/uab_mbedtls_config.h",
+      "sha256": "c99ffc6273422858b8f320783f7c71117f517bb331eeffbf87a90e36afe98667"
+    },
+    {
+      "file": "SoundConvertBoardWireless/uab_network.c",
+      "sha256": "f340e0f93bf2dab4bac204e5d4af72e96f7541ef85ffa516d6691aa91349bcd8"
+    },
+    {
+      "file": "SoundConvertBoardWireless/uab_network.h",
+      "sha256": "88ab4bbeeca859fde7c16fc2638718651b4bbbacacb28ce24d82ca597f81f2c1"
+    },
+    {
+      "file": "SoundConvertBoardWireless/uab_network_name.h",
+      "sha256": "a71b8c505a9912389ac71e6c7e0025218f40d536701f55310bd832166d1b76e5"
+    },
+    {
+      "file": "SoundConvertBoardWireless/uab_udp_completion.h",
+      "sha256": "bee16bec4ef6e4aa4ac19cb6b1cbcacd46f67db401bf47948a117f6252b713c7"
+    },
+    {
+      "file": "SoundConvertBoardWireless/uab_udp_ports.h",
+      "sha256": "5d98c737fb12a3c619168a5ae40857975e6aad97c18e54250af6e2543e0acb1e"
+    },
+    {
+      "file": "SoundConvertBoardWireless/uab_watchdog.c",
+      "sha256": "949cec6cd34e2977fd3199d81f4e7330550dda26b869377ece19a4b9dbbeb219"
+    },
+    {
+      "file": "SoundConvertBoardWireless/uab_watchdog.h",
+      "sha256": "eea87655be3d135148534255517f9ab9d38d1856dda7be2c723de754b03b178b"
+    },
+    {
+      "file": "SoundConvertBoardWireless/usb/tusb_config.h",
+      "sha256": "95862770b0fd1a318c06d28e2ab4be9a48cfb6642a4440f2dd63b3140fc822dd"
+    },
+    {
+      "file": "SoundConvertBoardWireless/usb/usb_audio.c",
+      "sha256": "85f58d26e081be7413a66274d5ccae9716a68cfb3426020c7fd91eae01a4d799"
+    },
+    {
+      "file": "SoundConvertBoardWireless/usb/usb_audio.h",
+      "sha256": "847b9a9cc761142e9174685e080a555e280b8ea3c5277a2acadf6eebc362d32d"
+    },
+    {
+      "file": "SoundConvertBoardWireless/usb/usb_cdc_config.c",
+      "sha256": "b41488b598cedc0887eaa8e36b9651f3efe9d4bb1cc696b3719b58e5e8c701d2"
+    },
+    {
+      "file": "SoundConvertBoardWireless/usb/usb_cdc_config.h",
+      "sha256": "214cf1b7f55ee0aa36803f1cd2d76324371fb7a2044975f0a70551f5efbc8ce8"
+    },
+    {
+      "file": "SoundConvertBoardWireless/usb/usb_control_notify.c",
+      "sha256": "a8ad025915ff5f01e2e890365c33ea712f2d6a4f73b2ac13956a8635c94c821c"
+    },
+    {
+      "file": "SoundConvertBoardWireless/usb/usb_control_notify.h",
+      "sha256": "ac3855c9bad10db45a0571e9ab7d675209d60b9b19f0e90f8c631884ccdfc2dc"
+    },
+    {
+      "file": "SoundConvertBoardWireless/usb/usb_descriptor_filter.h",
+      "sha256": "5fe2cf119f132c7349c7edfd9563964afff6894fa8c161ee182539f869449320"
+    },
+    {
+      "file": "SoundConvertBoardWireless/usb/usb_descriptor_profile_builder.h",
+      "sha256": "e38a6516d4663da956eb3c1a3df33e1cc9e043b4bf24bbc78804fd0e0f147d30"
+    },
+    {
+      "file": "SoundConvertBoardWireless/usb/usb_descriptors.c",
+      "sha256": "7340e2a8c683c76a6c1f3b5c34399286a930f5edbc64ce760a74e29251c4d89a"
+    },
+    {
+      "file": "SoundConvertBoardWireless/usb/usb_descriptors.h",
+      "sha256": "19e5261cb4338762f92e338c7d78eb9d0ef6a0098afd4bcf85e71da1867c4c9d"
+    },
+    {
+      "file": "SoundConvertBoardWireless/usb/usb_device_profile.h",
+      "sha256": "4f44034ae11c79929974e963269fcea5a24a19308c10f7f0dcda6fa5574e9de0"
+    },
+    {
+      "file": "SoundConvertBoardWireless/usb/usb_formats.h",
+      "sha256": "03fbf876ff09b58ada361cc0bf37c8cbcb48f66518e62b2d18e1ece02f1e042e"
+    },
+    {
+      "file": "SoundConvertBoardWireless/usb/usb_host_control.c",
+      "sha256": "38e2bdc12fc11f0c23e748ce5c49f9a38c32760607e1baeaa0a406d607a545ee"
+    },
+    {
+      "file": "SoundConvertBoardWireless/usb/usb_host_control.h",
+      "sha256": "42790effa8eb3f5ddd667d2eb6c63a3a304bc25a12ba17a1ed203e98062766b3"
+    },
+    {
+      "file": "SoundConvertBoardWireless/usb/usb_microphone.c",
+      "sha256": "1bc5a8baa64b10a67263a5de13510c38bd2a03d717c7fcc2ebdf15578b172e49"
+    },
+    {
+      "file": "SoundConvertBoardWireless/usb/usb_microphone.h",
+      "sha256": "57bd136800f16d56ef35ab2e472b9a16e83ebc9b8a423b2f10607bdbe53c6b5c"
+    },
+    {
+      "file": "SoundConvertBoardWireless/usb/usb_runtime.c",
+      "sha256": "a155bb144335958f1dd8e63509f1ad48fdb2ee12f337db90014f935dcd3a2989"
+    },
+    {
+      "file": "SoundConvertBoardWireless/usb/usb_runtime.h",
+      "sha256": "d120d3a98986358c5358f42e005647d260ec494946664559b392556372305229"
+    },
+    {
+      "file": "SoundConvertBoardWireless/usb/usb_timing.h",
+      "sha256": "083240ab459a8222cab14449a49ea9956d0c4c5994bbfe1d571d09cde1de5d71"
+    },
+    {
+      "file": "SoundConvertClient/App/MainWindow.axaml",
+      "sha256": "bc50d68757d77dddba909d3cd507aff1fac235e8b1ffc6296f90309463fbac9f"
+    },
+    {
+      "file": "SoundConvertClient/App/MainWindow.axaml.cs",
+      "sha256": "cfab0124aab2aa1202644600e585e511673d46ed7cf014e9228fa46cc1e9742b"
+    },
+    {
+      "file": "SoundConvertClient/App/Views/UsbProvisioningWindow.axaml",
+      "sha256": "328f8a948eba36e55db14908a0fe34c3563f217926b17c622952c9c5482da226"
+    },
+    {
+      "file": "SoundConvertClient/App/Views/UsbProvisioningWindow.axaml.cs",
+      "sha256": "a31b2b079c25f15e8d4271b9ed1d72fe52e41f4de0c96401b53ae3d2ef599c89"
+    },
+    {
+      "file": "SoundConvertClient/Checks/ProvisioningChecks.cs",
+      "sha256": "1f346d649ec0866f513cb5345dc2427428978d0ad418940196976bea4c0f7e97"
+    },
+    {
+      "file": "SoundConvertClient/Core/FirmwareUf2.cs",
+      "sha256": "5143c6420b6089aa6a22795514ebb4d086675c1764312897e1883027ddf672e6"
+    },
+    {
+      "file": "SoundConvertClient/Core/Provisioning/ProvisioningCodec.cs",
+      "sha256": "e5df919e35f88be2b4fe6ac7b4a60f11303407509f6659c48df11ba644afae40"
+    },
+    {
+      "file": "SoundConvertClient/ProvisioningCli/Program.cs",
+      "sha256": "4f6a68b42e8bb6870a563d959612d5208b773f6e5426eef8668e41465d07c605"
+    },
+    {
+      "file": "SoundConvertClient/ProvisioningCli/SoundConvertClient.ProvisioningCli.csproj",
+      "sha256": "29acb7892f671263783946ad01a8c8c6edbdaeca6b8d056cd20c78e8155bbd0d"
+    },
+    {
+      "file": "SoundConvertClient/Runtime/Provisioning/UsbProvisioningTransport.cs",
+      "sha256": "74979a87f6cc8324e75f04fdbdab493ad7808069cbe427165ee5cdf8ee0b013f"
+    },
+    {
+      "file": "SoundConvertClient/WindowChecks/Program.cs",
+      "sha256": "0daf6bafecdd957ab0e53cbc72f5bf69368b38de9009e9715ce4eb2bdfe60e9a"
+    }
+  ],
+  "firmware": {
+    "board_model": "RP2350B-Plus-W",
+    "flash_bytes": 16777216,
+    "application_end_exclusive": "0x10ffe000",
+    "image_end_exclusive": "0x1007a000",
+    "payload_bytes": 499712,
+    "compatibility_block": false,
+    "maintenance_pid": "CAFE:402C",
+    "audio_pid": "CAFE:402B",
+    "maintenance_descriptor_bytes": 75,
+    "cdc_endpoints": [
+      [
+        129,
+        3,
+        8
+      ],
+      [
+        2,
+        2,
+        64
+      ],
+      [
+        130,
+        2,
+        64
+      ]
+    ],
+    "SoundConvertBoardWireless.elf": {
+      "bytes": 2906152,
+      "sha256": "4285879917f0f4174f4957ef0434b587225ca569dc4c8689db4442c22fd45c8c"
+    },
+    "SoundConvertBoardWireless.uf2": {
+      "bytes": 999424,
+      "sha256": "434eed9a87472d25d0c7abffba193c2357c2237744999cd0a1566e0c81de7caf"
+    },
+    "scope": "Static build/ELF/UF2 only; not flashing or hardware acceptance"
+  },
+  "dependencies": {
+    "sdk_version": "2.3.1",
+    "toolchain": "Arm GNU 15.2.Rel1",
+    "components": [
+      {
+        "name": "Pico SDK",
+        "root": ".",
+        "commit": "079c6f39023649b154152db30f1d781e884879bc",
+        "files": [
+          {
+            "path": "LICENSE.TXT",
+            "sha256": "0f0e7146b180a0cf7d3f736a0c46d4ff9c70b17d96f05cc9aa670179fccb4ce0"
+          },
+          {
+            "path": "pico_sdk_version.cmake",
+            "sha256": "0b80615c819d5388c3969a7f425a832d7af15f107472213c986429b1529ed999"
+          }
+        ]
+      },
+      {
+        "name": "lwIP",
+        "root": "lib/lwip",
+        "commit": "77dcd25a72509eb83f72b033d219b1d40cd8eb95",
+        "files": [
+          {
+            "path": "COPYING",
+            "sha256": "d51980b934e4411a8e0d80ce61afa28978bf0d49c50d0ee93f705679cb8a6042"
+          },
+          {
+            "path": "src/core/ipv4/dhcp.c",
+            "sha256": "8638409156843a4741eb3a9aac47e874506399b251d5fe0b17cbb5b7993843bb"
+          },
+          {
+            "path": "src/core/ipv4/acd.c",
+            "sha256": "1c4a6224020797aea3638d2088908fabffb7ca2fcc6ebd84ec8c2d615973f94f"
+          }
+        ]
+      },
+      {
+        "name": "CYW43",
+        "root": "lib/cyw43-driver",
+        "commit": "055d64274b014dd7b1c2fc94d26e8a18face7124",
+        "files": [
+          {
+            "path": "LICENSE",
+            "sha256": "3cc59baed9e3791647520ea3673b8da49c739e86a2ec1c87f2561d4cd3455ad8"
+          },
+          {
+            "path": "LICENSE.RP",
+            "sha256": "8e8b2818856d1edd524da054394754528e0123c5b47c8ac8a48f93b35329f880"
+          },
+          {
+            "path": "firmware/w43439A0_7_95_49_00_combined.h",
+            "sha256": "3164a8009a56505d4c5ade9364b84e0a796fa51ad666aa98fdee561eb2be3b6c"
+          },
+          {
+            "path": "firmware/wifi_nvram_43439.h",
+            "sha256": "b7c516c6373595e414a651d1bf855073c32deb906ef19665ea118a23ed200fac"
+          }
+        ]
+      },
+      {
+        "name": "TinyUSB",
+        "root": "tinyusb",
+        "commit": "2f675abdd182163d03d4b25b47ad03497da23b1a",
+        "files": [
+          {
+            "path": "LICENSE",
+            "sha256": "e8a6384b2081f29305ab2c68d5eea187b8a9de61544a42f6c62fcb104516eabd"
+          },
+          {
+            "path": "src/class/audio/audio_device.c",
+            "sha256": "191eaccb0736570681f69798277d79368a1437ca7a6c86f83f01d64fa4121e9a"
+          },
+          {
+            "path": "src/class/audio/audio_device.h",
+            "sha256": "8690f387edd57e72617566e46645b76bb345ee21d9d7a45232f375bc600f8d91"
+          }
+        ]
+      },
+      {
+        "name": "cJSON with exact-number patch",
+        "root": "local:vendor/cJSON",
+        "commit": "6d9f2443ab071f86e5d9b43025a40929ec41c46c",
+        "local_patch": true,
+        "files": [
+          {
+            "path": "cJSON.c",
+            "sha256": "09b6943436a675d251ba05f07b6efa6c4c02c89ff32cb2a1583509f7a55371fc"
+          },
+          {
+            "path": "cJSON.h",
+            "sha256": "254db291898b17874be2503607afe483ecd80274effb427a88da9029b0a26e6b"
+          },
+          {
+            "path": "LICENSE",
+            "sha256": "ca7ea72cf3674a70394b1f377e85dc402a2dfae37385f14da6ccba4296849f9b"
+          }
+        ]
+      },
+      {
+        "name": "Mbed TLS",
+        "root": "lib/mbedtls",
+        "commit": "0bebf8b8c7f07abe3571ded48a11aa907a1ffb20",
+        "files": [
+          {
+            "path": "LICENSE",
+            "sha256": "f8582e76de1b7dd1caa680ab9a82cf2455b4392f00613b68a63df88121909175"
+          },
+          {
+            "path": "library/sha256.c",
+            "sha256": "3f25eadbc487c8932d731e7990161d506113797d2c614053b270e9c5c92d1fcd"
+          },
+          {
+            "path": "library/constant_time.c",
+            "sha256": "b9160df0cc9a7988663bc495001c6f7b489c6018403036ddb40272bf905fe161"
+          },
+          {
+            "path": "library/platform_util.c",
+            "sha256": "95a9d2ad52d8601d099240a083a25dafa2fb402fb5963f2444854dff897f391c"
+          }
+        ]
+      }
+    ]
+  },
+  "head": "c62957a32c1cdb563a72525cbd90350167017f78",
+  "completed_at_utc": "2026-10-24T15:39:37.757339+00:00",
+  "passed": 10,
+  "failed": 0,
+  "skipped": 5,
+  "software_passed": true
+}

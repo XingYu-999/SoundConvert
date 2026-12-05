@@ -1,6 +1,11 @@
 namespace SoundConvertClient;
 public interface IBridgeView
 {
+    bool WirelessSupported { get; }
+    string PcWifiNeedsKey { get; }
+    bool WifiAutoFollow { get; }
+    string WifiStatus { get; }
+    Task<string> WifiActionAsync(string identity,string action,System.Text.Json.JsonElement args);
     bool AutoReconnectEnabled { get; set; }
     bool IsReconnecting { get; }
     string ReconnectStatus { get; }
@@ -112,6 +117,7 @@ public interface IBridgeView
     System.Boolean IsObserver { get;  }
     System.Boolean IsListening { get;  }
     System.Boolean CanManage { get;  }
+    bool CanUpgradeConnectedFirmware { get; }
     System.Boolean CanEditUsb { get;  }
     System.Boolean CanEditHiRes { get;  }
     System.String UsbBlockReason { get;  }
@@ -130,6 +136,9 @@ public interface IBridgeView
     System.String DeclaredFormats { get;  }
     System.String ActualFormat { get;  }
     System.String FirmwareVersion { get;  }
+    bool FirmwareMaintenanceOnly {get;}
+    string FirmwareBoardModel {get;}
+    string FirmwareCompatibilityHint {get;}
     System.String NetworkLabel { get;  }
     System.String DeviceIdentity { get;  }
     System.String PacketCount { get;  }
@@ -284,6 +293,21 @@ public interface IBridgeView
     System.Boolean NetworkFecEnabled { get; set; }
     UsbAudioBridge.AudioTransportCodec TransportCodec { get; set; }
     System.Int32 TransportCodecIndex { get; set; }
+    int SbcBitpool { get; set; }
+    bool CodecFallbackSupported {get;}
+    bool AllowCodecFallback {get;set;}
+    string CodecFallbackStatus {get;}
+    bool HasCodecFallbackStatus {get;}
+    bool AutoBufferEnabled { get; set; }
+    bool AutoSendIntervalEnabled { get; set; }
+    int BufferSliderMs { get; set; }
+    int IntervalSliderMs { get; set; }
+    string TuningStatus { get; }
+    bool TimedSendingEnabled { get; set; }
+    bool TimedSendSupported { get; }
+    bool TimedSendActive { get; }
+    bool SbcSelected { get; }
+    bool SbcSupported { get; }
     System.Boolean CompressionSupported { get;  }
     System.String BufferBudgetSummary { get;  }
     System.String[] NetworkModes { get;  }

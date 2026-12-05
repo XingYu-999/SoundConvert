@@ -18,7 +18,12 @@ static class AudioThreadingChecks
 
     public static async Task<int> RunAsync()
     {
+        await CheckWirelessBundle();
+        await CheckWirelessBundle(indexed:true);
+        await CheckTimedPcm();
+        await CheckWiredSlots();
         await CheckReceiveGapDiagnostics();
+        await CheckFecReceiveBufferOwnership();
         await CheckThreadPoolStarvation();
         await CheckPersistentSubscription();
         await using var device = new LoopbackDevice();
@@ -108,9 +113,30 @@ static class AudioThreadingChecks
             if (!uiThread.Join(TimeSpan.FromSeconds(2))) throw new Exception("Blocked UI thread could not finish disposal.");
             if (context.Posts != 0) throw new Exception("Transport posted work to the non-pumping UI context.");
             LastResult = new { scope = "real loopback sockets; UI synchronization context never pumped; no board", received_audio_packets = receiver.Accepted, subscriber_calls = callbackCount, valid_stream_gap_preserved_epoch = true, valid_stream_gap_probes = receiver.ValidStreamGapProbes, fast_recovery_gap_ms = fastRecoveryGapMs, background_callback_context = wrongThread == 0, ui_context_posts = context.Posts, keepalive_received = device.KeepAliveSeen.Task.IsCompletedSuccessfully, stop_received = device.Stopped.Task.IsCompletedSuccessfully, blocked_ui_dispose_completed = true };
-            return 26; // recovery, receive gap attribution, persistent timelines and worker-pool starvation
+            return 27;
         }
         finally { releaseUi.Set(); uiThread.Join(TimeSpan.FromSeconds(6)); }
+    }
+
+    static async Task CheckFecReceiveBufferOwnership()
+    {
+        await using var device = new LoopbackDevice();
+        await using var control = new ControlSession();
+        await control.ConnectAsync("127.0.0.1", device.ControlPort);
+        await using var receiver = new AudioReceiver(control, "127.0.0.1", 0, requestFec: true, diagnosticDropEvery: 8);
+        var received = new List<AudioPacket>();
+        var complete = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        receiver.Packet += packet =>
+        {
+            received.Add(packet);
+            if (received.Count == 4) complete.TrySetResult();
+        };
+        await receiver.StartAsync();
+        await device.SendFecGroup();
+        await complete.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        if (!received.Select(p => p.Sequence).SequenceEqual(new uint[] { 0, 2, 3, 1 }) ||
+            received.Any(p => p.Pcm[0] != p.Sequence + 1))
+            throw new Exception("Reused receive storage changed retained PCM or the reconstructed packet.");
     }
 
     static async Task CheckReceiveGapDiagnostics()
@@ -212,7 +238,71 @@ static class AudioThreadingChecks
         if(receiver.Accepted!=3||receiver.Fault is not null)throw new Exception("Stale packet damaged the current subscription.");
     }
 
-    sealed class LoopbackDevice : IAsyncDisposable
+    static async Task CheckWirelessBundle(bool indexed=false)
+    {
+        await using var board = new LoopbackDevice { WirelessBundle = true };
+        await using var session = new ControlSession();
+        await session.ConnectAsync("127.0.0.1", board.ControlPort);
+        await using var receiver = new AudioReceiver(session, "127.0.0.1", 0, playbackBufferMs:240,indexedPlayback:indexed);
+        var received = new List<uint>();
+        var complete = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        receiver.Packet += packet => { received.Add(packet.Sequence); if (received.Count == 12) complete.TrySetResult(); };
+        await receiver.StartAsync();
+        byte[] MakeBundle(uint n) => [.. "UABM"u8, 1, 4, .. board.AudioBytes(n,null), .. board.AudioBytes(n+1,null),
+            .. board.AudioBytes(n+2,null), .. board.AudioBytes(n+3,null)];
+        byte[] bundle = MakeBundle(0);
+        board.RepairResponse = MakeBundle(4);
+        board.SendDatagram(bundle[..^1]);
+        board.SendDatagram(bundle);
+        board.SendDatagram(MakeBundle(8));
+        await complete.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        if (receiver.Descriptor?.RepairEnabled != true || !board.RepairRequested || receiver.Invalid != 1 ||
+            !received.SequenceEqual((indexed?new[]{0,1,2,3,8,9,10,11,4,5,6,7}:Enumerable.Range(0,12)).Select(i=>(uint)i)))
+            throw new Exception("Wireless bundle negotiation, loss repair, frame boundaries or ordering");
+    }
+
+    static async Task CheckTimedPcm()
+    {
+        foreach (bool supported in new[] { false, true })
+        {
+            await using var board = new LoopbackDevice { WirelessBundle = true, TimedPcm = supported };
+            await using var session = new ControlSession();
+            await session.ConnectAsync("127.0.0.1",board.ControlPort);
+            await using var receiver = new AudioReceiver(session,"127.0.0.1",0,timedPcm:true);
+            try { await receiver.StartAsync(); }
+            catch (NotSupportedException) when (!supported) { continue; }
+            if (!supported || receiver.Descriptor is not { TimedPcm:true, BundleEnabled:true, Codec:AudioTransportCodec.Pcm })
+                throw new Exception("Timed PCM must be explicitly confirmed");
+            var received = new TaskCompletionSource<AudioPacket>(TaskCreationOptions.RunContinuationsAsynchronously);
+            receiver.Packet += p => received.TrySetResult(p);
+            board.SendDatagram([.. "UABM"u8,1,1,..board.AudioBytes(0,null)]);
+            if ((await received.Task.WaitAsync(TimeSpan.FromSeconds(2))).Frames != 48)
+                throw new Exception("A timer slot with one millisecond of PCM must play immediately");
+        }
+    }
+
+    static async Task CheckWiredSlots()
+    {
+        foreach(var codec in Enum.GetValues<AudioTransportCodec>())
+        foreach(bool fec in new[]{false,true}){
+            await using var board=new LoopbackDevice{WiredSlots=true};
+            await using var session=new ControlSession();
+            await session.ConnectAsync("127.0.0.1",board.ControlPort);
+            await using var receiver=new AudioReceiver(session,"127.0.0.1",0,requestFec:fec,codec:codec,sendIntervalMs:12);
+            await receiver.StartAsync();
+            var initial=receiver.Descriptor!;
+            if(initial.Codec!=codec || initial.FecEnabled!=fec || initial.BundleEnabled || initial.RepairEnabled || receiver.SendIntervalMs!=12)
+                throw new InvalidOperationException("Wired timing negotiation");
+            foreach(int period in new[]{1,0,7}){
+                await receiver.SetSendIntervalAsync(period);
+                if(receiver.SendIntervalMs!=period || receiver.Descriptor?.StreamId!=initial.StreamId || board.PrepareCount!=1)
+                    throw new InvalidOperationException("Wired live interval change");
+            }
+        }
+        Console.WriteLine("PASS: six wired codec/FEC timing combinations, 12 -> 1 -> off -> 7 ms on the same stream");
+    }
+
+    internal sealed class LoopbackDevice : IAsyncDisposable
     {
         const ulong Boot = 123456789;
         ulong Token = 99887766;
@@ -221,8 +311,14 @@ static class AudioThreadingChecks
         AudioFormat format = AudioFormat.Pcm16;
         public int PrepareCount;
         public bool FollowUsb;
+        public bool EnableSbc;
+        public bool WirelessBundle;
+        public bool WiredSlots;
+        public bool TimedPcm;
+        public byte[]? RepairResponse;
+        public bool RepairRequested;
         public void InvalidateStream() { Epoch++; if(!FollowUsb){Token++; StreamId++;} }
-        public void SwitchFormat() { format = AudioFormat.Pcm24; InvalidateStream(); }
+        public void SwitchFormat(AudioFormat? next=null) { format = next ?? AudioFormat.Pcm24; InvalidateStream(); }
         readonly byte[] identity = Enumerable.Range(32, 16).Select(value => (byte)value).ToArray();
         readonly TcpListener listener = new(IPAddress.Loopback, 0);
         readonly UdpClient udp = new(new IPEndPoint(IPAddress.Loopback, 0));
@@ -244,6 +340,15 @@ static class AudioThreadingChecks
                 while (!cancellation.IsCancellationRequested)
                 {
                     var probe = await udp.ReceiveAsync(cancellation.Token);
+                    if (probe.Buffer.AsSpan().StartsWith("UABR"u8))
+                    {
+                        var nack = probe.Buffer;
+                        if (nack.Length == 28 && nack[4] == 1 && nack[5] == 4 && Wire.Read32(nack,8) == StreamId &&
+                            Wire.Read32(nack,12) == Epoch && Wire.Read32(nack,16) == 4 && Wire.Read64(nack,20) == Token &&
+                            RepairResponse is {} response)
+                        { RepairRequested=true; await udp.SendAsync(response,probe.RemoteEndPoint,cancellation.Token); }
+                        continue;
+                    }
                     destination = probe.RemoteEndPoint;
                     await udp.SendAsync(probe.Buffer, probe.RemoteEndPoint, cancellation.Token);
                 }
@@ -275,11 +380,31 @@ static class AudioThreadingChecks
                         JsonSerializer.SerializeToUtf8Bytes(new { ok = false, code = "STREAM_NOT_FOUND", message = "Format generation changed", data = new { } })), cancellation.Token);
                     continue;
                 }
-                object data = operation == "STREAM_PREPARE"
+                var args=json.RootElement.GetProperty("args");
+                object data = operation == "STREAM_PREPARE" && EnableSbc
+                    ? new { stream_id=StreamId,epoch=Epoch,session_token=Token.ToString(),source_port=AudioPort,
+                        format=format.ToRequest(),packet_frames=args.GetProperty("packet_frames").GetInt32(),follow_usb=FollowUsb,
+                        codec=args.GetProperty("codec").GetString(),sbc_bitpool=args.GetProperty("sbc_bitpool").GetInt32(),
+                        fec_mode=args.GetProperty("fec_mode").GetString() }
+                    : operation == "STREAM_PREPARE"
                     ? new { stream_id = StreamId, epoch = Epoch, session_token = Token.ToString(), source_port = AudioPort,
-                        format = format.ToRequest(), packet_frames = format.PacketFrames, follow_usb = FollowUsb }
-                    : operation == "GET_INFO" ? new { usb = new { format = format.ToRequest(), generation = Epoch }, usb_emulation = new { state = "RUNNING" } }
+                        format = format.ToRequest(), packet_frames = format.PacketFrames, follow_usb = FollowUsb,
+                        audio_bundle_v1 = WirelessBundle && args.TryGetProperty("audio_bundle_v1", out var bundle) && bundle.GetBoolean(),
+                        timed_pcm_2ms = TimedPcm && args.TryGetProperty("timed_pcm_2ms",out var timed) && timed.GetBoolean(),
+                        audio_repair_v1 = WirelessBundle && args.TryGetProperty("audio_repair_v1",out var repair) && repair.GetBoolean(),
+                        fec_mode = json.RootElement.GetProperty("args").GetProperty("fec_mode").GetString() }
+                    : operation == "GET_INFO" ? new { model = WirelessBundle ? "RP2350B-Plus-W" : "W5500-EVB-Pico2", usb = new { format = format.ToRequest(), generation = Epoch }, usb_emulation = new { state = "RUNNING" } }
                     : new { };
+                if(WiredSlots && operation=="STREAM_PREPARE"){
+                    if(args.TryGetProperty("audio_bundle_v1",out _))throw new InvalidDataException("Wireless bundle requested for a wired board");
+                    data=new{stream_id=StreamId,epoch=Epoch,session_token=Token.ToString(),source_port=AudioPort,
+                        format=format.ToRequest(),packet_frames=args.GetProperty("packet_frames").GetInt32(),follow_usb=FollowUsb,
+                        codec=args.GetProperty("codec").GetString(),sbc_bitpool=args.TryGetProperty("sbc_bitpool",out var pool)?pool.GetInt32():0,
+                        send_interval_ms=args.GetProperty("send_interval_ms").GetInt32(),fec_mode=args.GetProperty("fec_mode").GetString()};
+                }else if(WiredSlots && operation=="SET_SEND_INTERVAL"){
+                    if(args.GetProperty("stream_id").GetUInt32()!=StreamId)throw new InvalidDataException("Wrong stream");
+                    data=new{send_interval_ms=args.GetProperty("send_interval_ms").GetInt32()};
+                }
                 await stream.WriteAsync(Response(request.Id, ++sequence, data), cancellation.Token);
                 if (operation == "STREAM_START") Started.TrySetResult();
                 if (operation == "STREAM_KEEPALIVE") KeepAliveSeen.TrySetResult();
@@ -300,9 +425,22 @@ static class AudioThreadingChecks
         }
         public async Task SendAudioAsync(uint sequence, uint? epoch = null)
         {await udp.SendAsync(AudioBytes(sequence,epoch),destination??throw new InvalidOperationException("PROBE missing."),cancellation.Token);}
+        public async Task SendFecGroup()
+        {
+            var peer = destination ?? throw new InvalidOperationException("PROBE missing.");
+            var packets = new byte[4][];
+            for (int i = 0; i < packets.Length; i++)
+            {
+                packets[i] = AudioBytes((uint)i, null);
+                packets[i][48] = (byte)(i + 1);
+                await udp.SendAsync(packets[i], peer, cancellation.Token);
+            }
+            await udp.SendAsync(AudioFec.Encode(packets), peer, cancellation.Token);
+        }
+        public void SendDatagram(byte[] bytes) => udp.Send(bytes,bytes.Length,destination!);
         public void SendAudioSynchronous(uint sequence)
         {byte[] packet=AudioBytes(sequence,null);udp.Send(packet,packet.Length,destination??throw new InvalidOperationException("PROBE missing."));}
-        byte[] AudioBytes(uint sequence,uint? epoch)
+        public byte[] AudioBytes(uint sequence,uint? epoch)
         {
             int frames = format.PacketFrames;
             byte[] packet = new byte[48 + frames * format.BytesPerFrame]; "UABA"u8.CopyTo(packet);

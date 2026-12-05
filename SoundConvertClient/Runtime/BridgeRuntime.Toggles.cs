@@ -11,7 +11,7 @@ public sealed partial class BridgeRuntime
     // A paused source or pending recovery still belongs to the user's listening session.
     public bool IsMonitoring=>listeningIntent||receiver is not null;
     public string ListeningButtonText=>listeningSwitchTarget is bool start?start?"正在开始输出…":"正在停止输出…":IsMonitoring?"停止输出":"开始输出";
-    public bool CanToggleListening=>!shuttingDown&&!IsBusy&&!IsConnecting&&listeningSwitchTarget is null&&(IsMonitoring||IsConnected&&CanManage&&(UsbState is "RUNNING" or "STOPPED")&&SelectedOutput?.DeviceId is not null&&!IsBoardOutput(SelectedOutput)&&string.IsNullOrEmpty(PendingTransaction));
+    public bool CanToggleListening=>!BluetoothPath&&!shuttingDown&&!IsBusy&&!IsConnecting&&listeningSwitchTarget is null&&(IsMonitoring||IsConnected&&CanManage&&(UsbState is "RUNNING" or "STOPPED")&&SelectedOutput?.DeviceId is not null&&!IsBoardOutput(SelectedOutput)&&string.IsNullOrEmpty(PendingTransaction));
     public ICommand ToggleUsbCommand=>SyncCommand(nameof(ToggleUsbCommand),_=>_=ToggleUsbAsync(),()=>CanToggleUsb);
     async Task ToggleUsbAsync()
     {
@@ -27,7 +27,7 @@ public sealed partial class BridgeRuntime
         bool start=!IsMonitoring;listeningSwitchTarget=start;RefreshToggleButtons();
         try{await Execute(async()=>
         {
-            try{if(start)await Listen();else await StopListening();}
+            try{if(start)await StartConnectedPlayback();else await StopListening();}
             catch(DeviceException error)when(error.Code is "WAITING_USB" or "USB_EMULATION_STOPPED" or "USB_EMULATION_TRANSITION_BUSY")
             {PlaybackLabel="已连接，等待 USB 音源就绪。";Log(PlaybackLabel);}
             catch{await StopListening();throw;}

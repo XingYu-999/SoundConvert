@@ -68,6 +68,10 @@ void usb_audio_get_status(usb_audio_status_t *status);
 const char *usb_audio_get_state_name(usb_audio_state_t state);
 // Core 1 only. Obsolete generations and blocks older than 4 ms are discarded.
 bool usb_audio_read_block(usb_audio_block_t *block);
+// A snapshot of the producer cursor authorizes only data present at this slot.
+unsigned usb_audio_published_blocks(void);
+unsigned usb_audio_blocks_before(unsigned boundary);
+bool usb_audio_read_before(usb_audio_block_t *block,unsigned boundary,uint32_t max_age_us);
 // Core 1: bounded queue-depth snapshot; never consumes or waits for Core 0.
 unsigned usb_audio_queued_blocks(void);
 // STOPPED only; validates all three names before changing any value.

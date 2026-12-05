@@ -140,7 +140,9 @@ public sealed partial class BridgeRuntime
     }
     async Task ApplyOutputFormats()
     {
-        if(!formatSelectionSupported)return;
+        // Missing endpoint metadata is not an incompatible USB format.
+        // Leave the board running its saved formats until Windows is ready.
+        if(BluetoothPath||!formatSelectionSupported||!outputAvailable||supportedOutputFormats==0)return;
         uint effective=FormatPolicy.Effective(committedFormats,supportedOutputFormats);
         if(effective==0)
         {

@@ -284,6 +284,19 @@ int main(void) {
   for(unsigned n=0;n<12;n++){receive(768);step(1000);CHECK(usb_audio_read_block(&block));}
   atomic_store_explicit(&rx_bytes,UINT32_MAX-100,memory_order_relaxed);received_origin=UINT32_MAX-100;consumed_bytes=0;fake_fifo=0;
   invalidate();receive(768*2);step(1);receive(768);step(1000);CHECK(usb_audio_read_block(&block));
+  // Capture continues while the W5500 completes sends. Blocks that arrive
+  // after the tick belong to the following slot, including at cursor wrap.
+  atomic_store(&read_index,UINT32_MAX-6u);atomic_store(&write_index,UINT32_MAX-6u);
+  uint64_t first=block.sample_index+block.frames;
+  for(unsigned i=0;i<12;i++){receive(768);step(1000);}
+  unsigned boundary=usb_audio_published_blocks();
+  receive(768);step(1000);
+  for(unsigned i=0;i<12;i++){
+    CHECK(usb_audio_read_before(&block,boundary,16000));
+    CHECK(block.sample_index==first+i*192);
+  }
+  CHECK(!usb_audio_read_before(&block,boundary,16000)&&usb_audio_queued_blocks()==1);
+  CHECK(usb_audio_read_block(&block)&&block.sample_index==first+12*192);
   printf("PASS: %u production USB owner/control/FIFO/lifecycle checks\n", checks);
   return 0;
 }

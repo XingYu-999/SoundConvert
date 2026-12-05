@@ -6,6 +6,13 @@ static void w16(uint8_t*p,uint16_t x){p[0]=x>>8;p[1]=x;}
 static void w32(uint8_t*p,uint32_t x){p[0]=x>>24;p[1]=x>>16;p[2]=x>>8;p[3]=x;}
 static void w64(uint8_t*p,uint64_t x){w32(p,(uint32_t)(x>>32));w32(p+4,(uint32_t)x);}
 void uab_audio_fec_clear(uab_audio_fec_t*f){memset(f,0,sizeof(*f));}
+uab_fec_action_t uab_audio_fec_schedule(uab_audio_fec_t *fec,uint32_t now,unsigned queued_audio){
+  if(!fec->ready)return UAB_FEC_IDLE;
+  bool expired=(uint32_t)(now-fec->ready_us)>UAB_AUDIO_BLOCK_DEADLINE_US;
+  if(!expired && !queued_audio)return UAB_FEC_SEND;
+  fec->ready=false;
+  return expired ? UAB_FEC_EXPIRED : UAB_FEC_YIELD_TO_AUDIO;
+}
 bool uab_audio_fec_push(uab_audio_fec_t*f,const uint8_t*p,size_t n,uint32_t now){
   if(!p||n<48||n>48+USB_AUDIO_MAX_PCM_BYTES||memcmp(p,"UABA",4)||(p[4]!=1&&p[4]!=2)||p[5]!=48||p[6]||p[7])return false;
   uint32_t seq=r32(p+16),base=seq&~3u,epoch=r32(p+12),stream=r32(p+8);uint64_t token=r64(p+40);

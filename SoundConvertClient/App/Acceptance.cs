@@ -7,7 +7,9 @@ public static class Acceptance
     public static async Task RunAsync(string host, int port, Action<object> report)
     {
         ControlSession? c = null; string? original = null, originalPlayback = null; bool renamed = false, connected = false; bool initialRunning = false;
-        async Task Open() { c = new(); await c.ConnectAsync(host, port); connected = true; }
+        async Task Open() { c = new(); await c.ConnectAsync(host, port); connected = true;
+            var identity=await c.RequestAsync("GET_INFO");
+            BundledFirmware.RequireCompatible(identity.GetProperty("model").GetString()??"",identity.TryGetProperty("firmware_version",out var v)?v.ToString():identity.GetProperty("firmware").ToString()); }
         async Task<JsonElement> Info() => await c!.RequestAsync("GET_INFO");
         async Task State(bool start) { var i = await Info(); await c!.RequestAsync(start ? "USB_EMULATION_START" : "USB_EMULATION_STOP", new { expected_emulation_revision = i.GetProperty("usb_emulation").GetProperty("revision").GetString() }); for (int n = 0; n < 40; n++) { i = await Info(); if (i.GetProperty("usb_emulation").GetProperty("state").GetString() == (start ? "RUNNING" : "STOPPED")) return; await Task.Delay(100); } throw new TimeoutException("USB transition not completed"); }
         async Task Save(string name, string? playback = null) { var info = await Info(); string er = info.GetProperty("usb_emulation").GetProperty("revision").GetString()!; var cfg = await c!.RequestAsync("GET_CONFIG"); string rev = cfg.GetProperty("config_revision").GetString()!; var candidate = new { usb = new { product_name = name, playback_name = playback ?? name } }; await c.RequestAsync("VALIDATE_CONFIG", new { candidate, expected_emulation_revision = er }, rev); var prepared = await c.RequestAsync("PREPARE_CONFIG", new { candidate, expected_emulation_revision = er }, rev); string tid = prepared.GetProperty("transaction_id").GetString()!; await c.RequestAsync("APPLY_CONFIG", new { transaction_id = tid, expected_emulation_revision = er }); await c.RequestAsync("CONFIRM_CONFIG", new { transaction_id = tid, expected_emulation_revision = er }); }

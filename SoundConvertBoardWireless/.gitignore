@@ -1,0 +1,13 @@
+build
+!.vscode/*
+
+local_pairing.h
+local_network.h
+
+!tools/
+build-*/
+artifacts/
+
+__pycache__/
+*.pyc
+.ota/

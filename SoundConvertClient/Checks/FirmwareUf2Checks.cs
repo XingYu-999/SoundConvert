@@ -18,6 +18,24 @@ static class FirmwareUf2Checks
         byte[] valid = Image();
         var parsed = FirmwareUf2.Parse(valid, "fixture.uf2");
         Check(parsed.FileBytes == 1024 && parsed.PayloadBytes == 512 && parsed.AddressEnd == 0x10000200, "standard flash image");
+        Check(parsed.Board == FirmwareBoard.Wired, "unmarked wired release");
+        byte[] split = Image();
+        var marker = "UAB_IMAGE:RP2350B-Plus-W:16MiB:V1"u8.ToArray();
+        marker.AsSpan(0, 8).CopyTo(split.AsSpan(32 + 248));
+        marker.AsSpan(8).CopyTo(split.AsSpan(512 + 32));
+        byte[] reordered = [.. split[512..], .. split[..512]];
+        Check(FirmwareUf2.Parse(reordered, "renamed.uf2").Board == FirmwareBoard.Wireless, "split marker in reordered data pages");
+        var padding = Image(); marker.CopyTo(padding, 288);
+        Check(FirmwareUf2.Parse(padding, "wireless.uf2").Board == FirmwareBoard.Wired, "padding and filenames cannot select the wireless layout");
+        var larger = Image((int)((FirmwareUf2.ConfigStart - FirmwareUf2.FlashStart) / 256 + 1));
+        Reject(larger, "unmarked image crossing wired configuration start");
+        marker.CopyTo(larger, 32);
+        Check(FirmwareUf2.Parse(larger, "larger.uf2").Board == FirmwareBoard.Wireless, "wireless image beyond wired application area");
+        var maximum = Image((0xffc000 / 256) + 1); marker.CopyTo(maximum, 32);
+        Reject(maximum, "wireless image touching Bluetooth and configuration storage");
+        Array.Resize(ref maximum, maximum.Length - 512);
+        for (int at = 0; at < maximum.Length; at += 512) Put(maximum, at + 24, (uint)(maximum.Length / 512));
+        Check(FirmwareUf2.Parse(maximum, "limit.uf2").AddressEnd == 0x10ffc000, "last permitted wireless page");
         Check(parsed.Sha256 == Convert.ToHexString(SHA256.HashData(valid)), "hash exact selected bytes");
         Reject([], "empty"); Reject(valid[..^1], "partial block"); Reject(new byte[512], "wrong magic");
         foreach (int field in new[] { 0, 4, 508 }) { var b = valid.ToArray(); b[field] ^= 1; Reject(b, "damaged magic"); }
@@ -64,15 +82,15 @@ static class FirmwareUf2Checks
     }
 
     static void Put(byte[] bytes, int offset, uint value) => BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(offset), value);
-    static byte[] Image()
+    static byte[] Image(int pages = 2)
     {
-        var bytes = new byte[1024];
-        for (int i = 0; i < 2; i++)
+        var bytes = new byte[pages * 512];
+        for (int i = 0; i < pages; i++)
         {
             int at = i * 512;
             Put(bytes, at, 0x0a324655); Put(bytes, at + 4, 0x9e5d5157); Put(bytes, at + 8, 0x2000);
             Put(bytes, at + 12, 0x10000000 + (uint)i * 256); Put(bytes, at + 16, 256);
-            Put(bytes, at + 20, (uint)i); Put(bytes, at + 24, 2); Put(bytes, at + 28, FirmwareUf2.ArmSecureFamily);
+            Put(bytes, at + 20, (uint)i); Put(bytes, at + 24, (uint)pages); Put(bytes, at + 28, FirmwareUf2.ArmSecureFamily);
             bytes.AsSpan(at + 32, 256).Fill((byte)(i + 1)); Put(bytes, at + 508, 0x0ab16f30);
         }
         return bytes;

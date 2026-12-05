@@ -10,7 +10,13 @@ public sealed partial class MainViewModel
     {
         if (!pendingUiCommands.Add(name)) return;
         if (name is "ToggleListeningCommand" or "ApplyOutputSettingsCommand") localOutputAction = name == "ApplyOutputSettingsCommand" ? "正在应用输出设置…" : IsMonitoring ? "正在停止输出…" : "正在开始输出…";
-        localUiOperation = name switch { "DiscoverCommand" or "QuickSearchCommand" or "DiscoverBroadcastCommand" => "正在使用 UDP 广播搜索设备…", "StartMicrophoneCommand" => "正在启用麦克风传输…", "StopMicrophoneCommand" => "正在停止麦克风传输…", _ => localOutputAction };
+        localUiOperation = name switch
+        {
+            "DiscoverCommand" or "QuickSearchCommand" or "DiscoverBroadcastCommand" => ConnectionFeedback.DiscoveryProgress(SelectedSearchAdapter),
+            "StartMicrophoneCommand" => "正在启用麦克风传输…",
+            "StopMicrophoneCommand" => "正在停止麦克风传输…",
+            _ => localOutputAction
+        };
         RefreshLocalOperationFeedback();
         Task rendered = PendingFrameAsync?.Invoke() ?? Task.CompletedTask;
         try

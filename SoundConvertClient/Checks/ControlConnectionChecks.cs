@@ -76,6 +76,28 @@ static class ControlConnectionChecks
             }
         }
         await legacyServer.WaitAsync(TimeSpan.FromSeconds(5));
+        // A separate local byte stream exercises the path opened by RFCOMM without a radio.
+        string pipeName="uab-rfcomm-"+Guid.NewGuid().ToString("N");
+        using var serverPipe=new System.IO.Pipes.NamedPipeServerStream(pipeName,System.IO.Pipes.PipeDirection.InOut,1,
+            System.IO.Pipes.PipeTransmissionMode.Byte,System.IO.Pipes.PipeOptions.Asynchronous);
+        var serverTask=Task.Run(async ()=>{
+            await serverPipe.WaitForConnectionAsync();
+            var hello=await Wire.ReadAsync(serverPipe,default);await serverPipe.WriteAsync(Hello(hello.RequestId,true));
+            var status=await Wire.ReadAsync(serverPipe,default);
+            using var request=JsonDocument.Parse(status.Payload);
+            Check(request.RootElement.GetProperty("op").GetString()=="GET_STATUS","Bluetooth status uses the TCP command schema");
+            byte[] frame=Wire.Control(2,status.RequestId,1,Boot,JsonSerializer.SerializeToUtf8Bytes(new{ok=true,data=new{sample=new string('x',3500)}}));
+            foreach(var part in frame.Chunk(57))await serverPipe.WriteAsync(part);
+        });
+        await using(var channel=new ControlSession()){
+            await channel.OpenAsync("BT-001122334455",async ct=>{
+                var client=new System.IO.Pipes.NamedPipeClientStream(".",pipeName,System.IO.Pipes.PipeDirection.InOut,System.IO.Pipes.PipeOptions.Asynchronous);
+                await client.ConnectAsync(ct);return client;
+            });
+            var sample=await channel.RequestAsync("GET_STATUS");
+            Check(channel.Address=="BT-001122334455"&&channel.DeviceId==DeviceId&&sample.GetProperty("sample").GetString()!.Length==3500,"Fragmented Bluetooth reply and identity");
+        }
+        await serverTask.WaitAsync(TimeSpan.FromSeconds(5));
         return count;
     }
 

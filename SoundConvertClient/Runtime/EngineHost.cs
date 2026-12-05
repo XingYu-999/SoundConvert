@@ -136,7 +136,7 @@ public sealed class EngineHost
             if(connecting)runtime.CancelConnection();else runtime.CancelSearch();
             return new(true,Result:"已请求取消，等待任务结束。");
         }
-        if (request.Operation is "command" or "changeIp" or "resolveDevice" or "listen" or "stopListening" or "connect") return QueueOperation(request,owner);
+        if (request.Operation is "command" or "firmware" or "wifi" or "changeIp" or "resolveDevice" or "listen" or "stopListening" or "connect") return QueueOperation(request,owner);
         switch (request.Operation)
         {
             case "snapshot": return new(true, Snapshot: Snapshot(request.Name=="diagnostics"));
@@ -204,6 +204,13 @@ public sealed class EngineHost
                     if (request.Name is "ConnectRememberedCommand" or "ForgetBoardCommand") parameter = runtime.RememberedBoards.Single(r => r.Board.DeviceId == (string?)parameter);
                     if (!((ICommand)property.GetValue(runtime)!).CanExecute(parameter)) throw new InvalidOperationException("当前状态不允许此操作");
                     await runtime.InvokeCommandAsync(request.Name, parameter, cancellation); break;
+                case "firmware":
+                    await runtime.ExecuteOperationAsync(async () => {
+                        result = await runtime.ConnectedFirmwareAsync(request.Name!, request.Value, cancellation);
+                    }, "正在检查或升级已连接的开发板…", cancellation);
+                    break;
+                case "wifi":
+                    result=await runtime.WifiActionAsync(request.Value.GetProperty("identity").GetString()!,request.Name!,request.Value.GetProperty("args"));break;
                 case "changeIp":
                     var value = request.Value;
                     result = await runtime.ChangeDiscoveredIpAsync(value.GetProperty("device").Deserialize<UsbAudioBridge.Device>()!, value.GetProperty("dhcp").GetBoolean(), value.GetProperty("ip").GetString()!, value.GetProperty("prefix").GetInt32(), value.GetProperty("gateway").GetString()!); break;

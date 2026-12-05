@@ -2,6 +2,8 @@
 
 `SoundConvertClient.iss` 参考 FdrSoftware 的维护／升级与卸载选项，以及 VirtualDriverControl 的安装范围选择。仅包含本项目所需行为，没有引入数据库、驱动安装、管理员启动或其他项目的配置。
 
+USB 固件随安装包落到程序目录的 `Firmware/<固件版本>/`。烧写窗口优先按已连接或选中的板型读取最新应用 UF2；没有板型记录时默认选无线板。也可用板型按钮或「选择其他 UF2」更换。无线首次分区表单独选择。无线和有线版本分别由 `FIRMWARE_VERSION`、`WIRED_FIRMWARE_VERSION` 决定。
+
 ## 编译
 
 使用 Inno Setup **6.7.3 或更高版本**，从已发布的软件目录打包，在仓库根目录运行：
@@ -33,12 +35,14 @@
 - 同一版本重新运行是修改／修复，可重新安装程序文件和调整桌面快捷方式。新版本重新运行是升级；保留 `%LOCALAPPDATA%\UsbAudioBridge` 中的设置、设备记录与备份，较低版本被阻止。固定 AppId，后续版本不能更换。
 - 系统“程序和功能”的“更改”入口调用 `{app}\Maintenance\SoundConvertClientSetup.exe`。该目录缓存完整安装包，会占用约一个安装包大小的额外空间。修复时跳过覆盖正在运行的自身缓存，升级时更新缓存；卸载时由 Inno 安装日志清理。
 - `/MODIFY`、`/UPDATE` 要求当前安装范围内已有安装记录。修改和升级锁定原安装目录，避免 `/DIR` 无意创建第二份程序；迁移目录需先卸载并保留配置，再安装。
-- 安装入口、准备写入与实际安装前均检查前台和 Engine。托盘及其他登录会话中的同名进程也阻止安装；普通、静默安装规则相同。WMI 运行状态检查失败时停止操作。请通过托盘“退出”结束软件后重试。
+- 双击新版安装包可按向导升级。使用 `/UPDATE` 时沿用上次的快捷方式选项，直接到确认页查看已安装版本和安装包版本。
+- 升级和修复会检查原目录的前台与 Engine。交互安装会询问是否退出程序，静默安装会自动请求退出。新版前台可直接在托盘中响应，旧版可能短暂显示设置页以执行“退出应用”。前台通过自身的退出流程停止播放、麦克风与后台。
+- 安装器等待两个程序文件解除占用后才开始覆盖。固件写入、USB 配网或其他登录会话仍占用程序时，安装器提示退出并允许重试。自动化部署可传 `/NOCLOSEAPPLICATIONS`，让安装器在文件被占用时直接返回失败。
 
 静默升级示例，按原安装范围选择参数：
 
 ```powershell
-.\SoundConvertClient\artifacts\publish\SoundConvertClient-Setup-V0.12.10-x64.exe `
+.\SoundConvertClient\artifacts\publish\SoundConvertClient-Setup-V0.13.0-x64.exe `
   /UPDATE /CURRENTUSER /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
 ```
 

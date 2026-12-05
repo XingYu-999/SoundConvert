@@ -7,20 +7,69 @@ namespace SoundConvertClient;
 public sealed partial class BridgeRuntime
 {
     string networkMode = "dhcp", networkIp = "192.168.8.73", networkGateway = "192.168.8.1", networkDns = "192.168.8.1", pendingTransaction = "", pendingDevice = "", networkStatus = "未进行网络事务"; int networkPrefix = 24,maximumBufferMs=40;string pendingUsbRevision=""; bool pendingRestartUsb; bool closeToTray = true, startInTray, startAtLogin;
-    public int MaximumBufferMs{get=>maximumBufferMs;set{Set(ref maximumBufferMs,value);Changed(nameof(BufferBudgetSummary));}}
+    public int MaximumBufferMs{get=>maximumBufferMs;set{value=Math.Clamp(value,4,500);if(maximumBufferMs==value)return;Set(ref maximumBufferMs,value);TuningEdited();}}
     ResamplerQuality resamplingQuality=ResamplerQuality.Balanced;
     public IReadOnlyList<string> ResamplingQualities{get;}=new[]{"低延迟","均衡","高质量"};
     public ResamplerQuality ResamplingQuality{get=>resamplingQuality;set{if(!Enum.IsDefined(value))return;Set(ref resamplingQuality,value);Changed(nameof(ResamplingQualityIndex));}}
     public int ResamplingQualityIndex{get=>(int)ResamplingQuality;set{if(value is >=0 and <=2)ResamplingQuality=(ResamplerQuality)value;}}
     bool networkFecEnabled;
     public bool NetworkFecEnabled{get=>networkFecEnabled;set=>Set(ref networkFecEnabled,value);}
-    AudioTransportCodec transportCodec;bool compressionSupported;
-    public AudioTransportCodec TransportCodec{get=>transportCodec;set{if(!Enum.IsDefined(value))return;Set(ref transportCodec,value);Changed(nameof(TransportCodecIndex));}}
-    public int TransportCodecIndex{get=>(int)TransportCodec;set{if(value is >=0 and <=1)TransportCodec=(AudioTransportCodec)value;}}
+    AudioTransportCodec transportCodec;bool compressionSupported, sbcSupported;
+    int sbcBitpool=SbcDecoder.DefaultBitpool;
+    bool timedSendingEnabled=true, timedSendSupported;
+    public bool TimedSendingEnabled
+    {
+        get => timedSendingEnabled;
+        set
+        {
+            if (timedSendingEnabled == value) return;
+            Set(ref timedSendingEnabled,value);
+            Changed(nameof(TimedSendActive));NotifyTuning();
+            if (!initializing) LocalStore.SaveSettings(CurrentSettings());
+        }
+    }
+    public bool TimedSendSupported
+    {
+        get => timedSendSupported;
+        private set
+        {
+            if (timedSendSupported == value) return;
+            Set(ref timedSendSupported,value);
+            Changed(nameof(TimedSendActive));NotifyTuning();
+        }
+    }
+    public bool TimedSendActive => TimedSendingEnabled && TimedSendSupported;
+    public bool SbcSelected => TransportCodec == AudioTransportCodec.Sbc;
+    public bool SbcSupported { get=>sbcSupported; private set=>Set(ref sbcSupported,value); }
+    public int SbcBitpool
+    {
+        get => sbcBitpool;
+        set
+        {
+            if (value == sbcBitpool || value is < SbcDecoder.MinBitpool or > SbcDecoder.MaxBitpool) return;
+            Set(ref sbcBitpool,value);
+            if (!initializing) LocalStore.SaveSettings(CurrentSettings());
+        }
+    }
+    public AudioTransportCodec TransportCodec
+    {
+        get => transportCodec;
+        set
+        {
+            if (value == transportCodec || !Enum.IsDefined(value)) return;
+            Set(ref transportCodec,value);
+            Changed(nameof(TransportCodecIndex));
+            Changed(nameof(SbcSelected));
+            if (!initializing) LocalStore.SaveSettings(CurrentSettings());
+        }
+    }
+    public int TransportCodecIndex{get=>(int)TransportCodec;set{if(value is >=0 and <=2)TransportCodec=(AudioTransportCodec)value;}}
     public bool CompressionSupported{get=>compressionSupported;private set=>Set(ref compressionSupported,value);}
-    public string BufferBudgetSummary=>audio?.Buffer is {BufferConfigurationInsufficient:true} buffer
-        ?$"当前 {MaximumBufferMs} ms 缓冲预算不足；实际输出/到包需要更高余量，建议选择至少 {Math.Ceiling(buffer.RecommendedBufferMs)} ms 的稳定档位。"
-        :MaximumBufferMs>=40?$"预填充策略参考 {Math.Min(MaximumBufferMs,Math.Max(MaximumBufferMs/2d+1.5,MaximumBufferMs-24)):F1} ms；运行时按实际取数调整，起播最多保留目标加一次实际取数的已到数据，仍受原上限及预留空间限制。":"低延迟档：按实际输出与到包调度预填充，起播对齐目标水位；缓冲上限不等于耳机端到端延迟。";
+    public string BufferBudgetSummary=>AutoBufferEnabled
+        ?$"自动上限范围 · {(WirelessSupported?"无线 64–128":"有线 40–80")} ms。水位随近期抖动逐步调整。实际积压见缓冲水位图，端到端延迟还取决于 USB 和输出设备。"
+        :audio?.Buffer is {BufferConfigurationInsufficient:true} buffer
+        ?$"当前 {BufferSliderMs} ms 缓冲预算不足；实际输出/到包需要更高余量，建议选择至少 {Math.Ceiling(buffer.RecommendedBufferMs)} ms 的稳定档位。"
+        :BufferSliderMs>=40?$"预填充策略参考 {Math.Min(BufferSliderMs,Math.Max(BufferSliderMs/2d+1.5,BufferSliderMs-(BufferSliderMs>300?64:24))):F1} ms；运行时按实际取数调整，起播最多保留目标加一次实际取数的已到数据，仍受原上限及预留空间限制。":"低延迟档：按实际输出与到包调度预填充，起播对齐目标水位；缓冲上限不等于耳机端到端延迟。";
     public string[] NetworkModes { get; } = ["dhcp", "static"];
     public string NetworkMode { get => networkMode; set => Set(ref networkMode, value); }
     public string NetworkIp { get => networkIp; set => Set(ref networkIp, value); }
@@ -32,7 +81,7 @@ public sealed partial class BridgeRuntime
     public bool CloseToTray { get => closeToTray; set => Set(ref closeToTray, value); }
     public bool StartInTray { get => startInTray; set => Set(ref startInTray, value); }
     public bool StartAtLogin { get => startAtLogin; set => Set(ref startAtLogin, value); }
-    Settings CurrentSettings() => new(Address, rememberedDevice, LocalAddress, SelectedOutput?.Id, CloseToTray, StartInTray, StartAtLogin, Volume, Muted, PendingTransaction, pendingDevice,MaximumBufferMs,pendingUsbRevision,pendingBroadcastAdapter,IsNavigationExpanded,MinimizeToTray,ConnectionAnnouncementEnabled,autoConnectBoard,pendingRestartUsb,SelectedSearchAdapter?.Id,SelectedSearchAdapter?.Address,ResamplingQuality,NetworkFecEnabled,TransportCodec,SelectedInput?.Id,MicrophonePlaybackFirst,MicrophoneGain,MicrophoneMuted,processingSettings,pendingResumeListening,pendingResumeMicrophone,2,autoConnectLastDevice,autoConnectBoard,MonitorIntervalSeconds,autoConnectMigrationNotice,ClockModeIndex,udpPorts,lastAutomaticUdpPorts,AutoReconnectEnabled);
+    Settings CurrentSettings() => new(Address, rememberedDevice, LocalAddress, SelectedOutput?.Id, CloseToTray, StartInTray, StartAtLogin, Volume, Muted, PendingTransaction, pendingDevice,MaximumBufferMs,pendingUsbRevision,pendingBroadcastAdapter,IsNavigationExpanded,MinimizeToTray,ConnectionAnnouncementEnabled,autoConnectBoard,pendingRestartUsb,SelectedSearchAdapter?.Id,SelectedSearchAdapter?.Address,ResamplingQuality,NetworkFecEnabled,TransportCodec,SelectedInput?.Id,MicrophonePlaybackFirst,MicrophoneGain,MicrophoneMuted,processingSettings,pendingResumeListening,pendingResumeMicrophone,2,autoConnectLastDevice,autoConnectBoard,MonitorIntervalSeconds,autoConnectMigrationNotice,ClockModeIndex,udpPorts,lastAutomaticUdpPorts,AutoReconnectEnabled,SbcBitpool,false,TimedSendingEnabled,AutoBufferEnabled,AutoSendIntervalEnabled,SendIntervalMs,null,AllowCodecFallback);
     public Task SaveSettings() { using var run = Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run"); const string name = "UsbAudioBridge"; object? old = run.GetValue(name); try { if (StartAtLogin) { string executable = EngineProtocol.FrontendExecutable; if (!File.Exists(executable)) throw new IOException("Application executable missing"); run.SetValue(name, '"' + executable + '"' + (StartInTray ? " --tray" : "")); } else run.DeleteValue(name, false); LocalStore.SaveSettings(CurrentSettings()); Log("本地设置已保存（当前用户）"); } catch { if (old is null) run.DeleteValue(name, false); else run.SetValue(name, old); throw; } return Task.CompletedTask; }
     public async Task ReadNetwork() { var cfg = await Session.RequestAsync("GET_CONFIG"); var n = cfg.GetProperty("network"); NetworkMode = n.GetProperty("mode").GetString()!; if (n.TryGetProperty("ip", out var ip)) NetworkIp = ip.GetString()!; if (n.TryGetProperty("prefix_length", out var prefix)) NetworkPrefix = prefix.GetInt32(); if (n.TryGetProperty("gateway", out var gw)) NetworkGateway = gw.GetString()!; if (n.TryGetProperty("dns", out var dns)) NetworkDns = dns.GetString()!; NetworkStatus = "已读取已提交网络配置"; }
     public async Task ApplyNetwork()

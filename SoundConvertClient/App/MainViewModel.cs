@@ -62,6 +62,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
         values[nameof(AutoReconnectEnabled)] = EngineProtocol.Json(settings.AutoReconnectEnabled);
         values[nameof(CloseToTray)] = EngineProtocol.Json(settings.CloseToTray);
         values[nameof(StartInTray)] = EngineProtocol.Json(settings.StartInTray);
+        values[nameof(MinimizeToTray)] = EngineProtocol.Json(settings.MinimizeToTray);
         foreach (var (format, i) in AudioFormat.Supported.Select((f, i) => (f, i)))
         {
             FormatOption? option = null;

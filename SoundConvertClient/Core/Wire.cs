@@ -1,4 +1,4 @@
-﻿using System.Security.Cryptography;
+using System.Security.Cryptography;
 using System.Buffers.Binary;
 using System.Net;
 using System.Text;
@@ -48,32 +48,98 @@ public static class DiscoveryCodec
     }
 }
 public sealed record StreamDescriptor(uint StreamId, uint Epoch, ulong Token, int SourcePort, int ReceivePort,
-    AudioFormat? NegotiatedFormat = null, int PacketFrames = 48, bool FollowUsb = false,bool FecEnabled=false,AudioTransportCodec Codec=AudioTransportCodec.Pcm)
-{ public AudioFormat Format => NegotiatedFormat ?? AudioFormat.Pcm16; }
+    AudioFormat? NegotiatedFormat = null, int PacketFrames = 48, bool FollowUsb = false,bool FecEnabled=false,AudioTransportCodec Codec=AudioTransportCodec.Pcm, int SbcBitpool=SbcDecoder.DefaultBitpool)
+{
+    public AudioFormat Format => NegotiatedFormat ?? AudioFormat.Pcm16;
+    public bool BundleEnabled { get; init; }
+    public bool RepairEnabled { get; init; }
+    public bool TimedPcm { get; init; }
+}
 public sealed record AudioPacket(ushort Flags, uint Sequence, ulong SampleIndex, ushort Frames, byte[] Pcm,
     AudioFormat? NegotiatedFormat = null, ulong TimelineId = 0)
-{ public AudioFormat Format => NegotiatedFormat ?? AudioFormat.Pcm16; }
+{
+    public AudioFormat Format => NegotiatedFormat ?? AudioFormat.Pcm16;
+    internal byte[]? SbcFrame { get; init; }
+}
 public static class AudioCodec
 {
-    public static byte[] Probe(StreamDescriptor d) { byte[] b = new byte[48]; "UABA"u8.CopyTo(b); b[4] = 1; b[5] = 48; Wire.Write16(b, 6, 8); Wire.Write32(b, 8, d.StreamId); Wire.Write32(b, 12, d.Epoch); Wire.Write64(b, 40, d.Token); return b; }
-    public static AudioPacket Parse(byte[] b, StreamDescriptor d)
+    // Validate every frame boundary before publishing the first inner packet.
+    internal static int SplitBundle(ReadOnlySpan<byte> data, Span<int> lengths)
     {
-        if (b.Length < 48 || b.Length > 1200 || !b.AsSpan(0, 4).SequenceEqual("UABA"u8) || b[5] != 48 || Wire.Read16(b, 36) != b.Length - 48) throw new InvalidDataException("Malformed audio packet");
-        bool compressed=b[4]==2;
-        if(compressed?(d.Codec!=AudioTransportCodec.ImaAdpcm||b[38]!=1||b[39]!=0||Wire.Read16(b,6)!=0):(b[4]!=1||Wire.Read16(b,38)!=0||d.Codec!=AudioTransportCodec.Pcm&&Wire.Read16(b,6) is not (4 or 8)))throw new InvalidDataException("Unexpected transport codec");
-        uint epoch = Wire.Read32(b, 12);
-        bool nextTimeline = d.FollowUsb && unchecked((int)(epoch - d.Epoch)) > 0;
-        if (Wire.Read32(b, 8) != d.StreamId || (epoch != d.Epoch && !nextTimeline) || Wire.Read64(b, 40) != d.Token) throw new InvalidDataException("Stale stream");
-        AudioFormat format = d.Format;
-        if (nextTimeline && (Wire.Read16(b, 6) & 8) == 0)
+        if (data.Length is < 6 or > 1200 || !data.StartsWith("UABM"u8) || data[4] != 1 ||
+            data[5] is < 1 or > 4 || lengths.Length < data[5])
+            throw new InvalidDataException("Invalid wireless audio bundle");
+        int count = data[5], offset = 6;
+        for (int i = 0; i < count; i++)
         {
-            format = new AudioFormat(unchecked((int)Wire.Read32(b, 28)), b[35] switch { 1 => 16, 2 => 24, _ => throw new InvalidDataException("Unsupported PCM encoding") }, b[34]);
-            format.Validate();
+            var frame = data[offset..];
+            if (frame.Length < 48 || !frame.StartsWith("UABA"u8) || frame[5] != 48 || Wire.Read16(frame,6) != 0)
+                throw new InvalidDataException("Invalid bundled audio header");
+            int bytes = 48 + Wire.Read16(frame,36);
+            if (bytes > frame.Length) throw new InvalidDataException("Truncated bundled audio");
+            lengths[i] = bytes;
+            offset += bytes;
         }
-        ushort flags = Wire.Read16(b, 6), frames = Wire.Read16(b, 32); if ((flags & ~15) != 0 || (flags & 12) == 12) throw new InvalidDataException("Audio flags");
-        if ((flags & 8) != 0) { if (flags != 8 || b.Length != 48 || frames != 0 || Wire.Read32(b, 28) != 0 || b[34] != 0 || b[35] != 0 || Wire.Read32(b, 16) != 0 || Wire.Read64(b, 20) != 0) throw new InvalidDataException("Invalid PROBE"); }
-        else { format.Validate(); if (Wire.Read32(b, 28) != format.SampleRate || b[34] != format.Channels || b[35] != format.Code || b.Length != 48 + (compressed?frames+7:frames*format.BytesPerFrame) || (frames == 0 && (flags & 4) == 0) || frames > (d.FollowUsb ? format.PacketFrames : d.PacketFrames)) throw new InvalidDataException("Unexpected negotiated audio format"); if ((flags & 2) != 0 && b.AsSpan(48).ContainsAnyExcept((byte)0)) throw new InvalidDataException("Nonzero SILENCE payload"); }
-        if (Wire.Read64(b, 20) > ulong.MaxValue - frames) throw new InvalidDataException("Sample index overflow"); return new(flags, Wire.Read32(b, 16), Wire.Read64(b, 20), frames, compressed?ImaAdpcm.Decode(b.AsSpan(48),frames,format):b.AsSpan(48).ToArray(), format, d.FollowUsb ? unchecked(d.Token + epoch) : d.Token);
+        if (offset != data.Length) throw new InvalidDataException("Unexpected trailing audio");
+        return count;
+    }
+    public static byte[] Probe(StreamDescriptor d) { byte[] b = new byte[48]; "UABA"u8.CopyTo(b); b[4] = 1; b[5] = 48; Wire.Write16(b, 6, 8); Wire.Write32(b, 8, d.StreamId); Wire.Write32(b, 12, d.Epoch); Wire.Write64(b, 40, d.Token); return b; }
+    public static AudioPacket Parse(byte[] b, StreamDescriptor d) => Parse(b.AsSpan(), d);
+    internal static AudioPacket Parse(ReadOnlySpan<byte> b, StreamDescriptor d, bool deferSbc = false)
+    {
+        if (b.Length < 48 || b.Length > 1200 || !b[..4].SequenceEqual("UABA"u8) || b[5] != 48 || Wire.Read16(b, 36) != b.Length - 48) throw new InvalidDataException("Malformed audio packet");
+        ushort flags = Wire.Read16(b,6);
+        bool control = flags is 4 or 8;
+        var codec = b[4] switch
+        {
+            1 when Wire.Read16(b,38) == 0 => AudioTransportCodec.Pcm,
+            2 when b[39] == 0 && flags == 0 && b[38] == 1 => AudioTransportCodec.ImaAdpcm,
+            2 when b[39] == 0 && flags == 0 && b[38] == 2 => AudioTransportCodec.Sbc,
+            _ => throw new InvalidDataException("Unexpected transport codec")
+        };
+        if (codec != d.Codec && !control) throw new InvalidDataException("Unnegotiated transport codec");
+        uint epoch = Wire.Read32(b,12);
+        bool nextTimeline = d.FollowUsb && unchecked((int)(epoch-d.Epoch)) > 0;
+        if (Wire.Read32(b,8) != d.StreamId || (epoch != d.Epoch && !nextTimeline) || Wire.Read64(b,40) != d.Token)
+            throw new InvalidDataException("Stale stream");
+        var format = d.Format;
+        if (nextTimeline && (flags & 8) == 0)
+        {
+            format = new AudioFormat(unchecked((int)Wire.Read32(b,28)), b[35] switch
+            { 1 => 16, 2 => 24, _ => throw new InvalidDataException("Unsupported PCM encoding") }, b[34]);
+        }
+        ushort frames = Wire.Read16(b,32);
+        uint sequence = Wire.Read32(b,16);
+        ulong first = Wire.Read64(b,20), timeline = d.FollowUsb ? unchecked(d.Token + epoch) : d.Token;
+        if ((flags & ~15) != 0 || (flags & 12) == 12) throw new InvalidDataException("Audio flags");
+        if ((flags & 8) != 0)
+        {
+            if (flags != 8 || b.Length != 48 || frames != 0 || Wire.Read32(b,28) != 0 ||
+                b[34] != 0 || b[35] != 0 || sequence != 0 || first != 0)
+                throw new InvalidDataException("Invalid PROBE");
+            return new(flags,sequence,first,0,[],format,timeline);
+        }
+        format.Validate();
+        if (Wire.Read32(b,28) != format.SampleRate || b[34] != format.Channels || b[35] != format.Code ||
+            (frames == 0 && (flags & 4) == 0) || first > ulong.MaxValue - frames)
+            throw new InvalidDataException("Unexpected negotiated audio format");
+        var payload = b[48..];
+        if (codec == AudioTransportCodec.Sbc)
+        {
+            if (frames != SbcDecoder.Frames) throw new InvalidDataException("Invalid SBC sample count");
+            if (deferSbc)
+            {
+                SbcDecoder.Validate(payload,format,d.SbcBitpool);
+                return new AudioPacket(flags,sequence,first,frames,[],format,timeline) { SbcFrame=payload.ToArray() };
+            }
+            return new(flags,sequence,first,frames,new SbcDecoder().Decode(payload,format,d.SbcBitpool),format,timeline);
+        }
+        if (frames > (d.FollowUsb ? format.PacketFrames : d.PacketFrames) ||
+            payload.Length != (codec == AudioTransportCodec.ImaAdpcm ? frames+7 : frames*format.BytesPerFrame))
+            throw new InvalidDataException("Unexpected negotiated audio length");
+        if ((flags & 2) != 0 && payload.ContainsAnyExcept((byte)0)) throw new InvalidDataException("Nonzero SILENCE payload");
+        var pcm = codec == AudioTransportCodec.ImaAdpcm ? ImaAdpcm.Decode(payload,frames,format) : payload.ToArray();
+        return new(flags,sequence,first,frames,pcm,format,timeline);
     }
 }
 

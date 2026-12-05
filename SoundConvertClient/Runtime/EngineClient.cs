@@ -54,7 +54,7 @@ public sealed class EngineClient : IAsyncDisposable
     }
     public async Task<EngineResponse> RequestAsync(EngineRequest request)
     {
-        if(request.Operation is not ("command" or "changeIp" or "resolveDevice" or "listen" or "stopListening" or "connect"))
+        if(request.Operation is not ("command" or "firmware" or "wifi" or "changeIp" or "resolveDevice" or "listen" or "stopListening" or "connect"))
             return await SubmitAsync(request).ConfigureAwait(false);
         request=request with { OperationId=request.OperationId??Guid.NewGuid().ToString("N") };
         var waiter=new TaskCompletionSource<EngineResponse>(TaskCreationOptions.RunContinuationsAsynchronously);

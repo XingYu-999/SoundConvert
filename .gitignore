@@ -45,6 +45,7 @@ node_modules/
 *.a
 *.elf
 *.uf2
+!SoundConvertClient/Core/Bundled/*/*.uf2
 *.hex
 *.map
 *.dmp

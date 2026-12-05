@@ -9,6 +9,18 @@
 #endif
 #define MyAppVersion Trim(FileRead(VersionHandle))
 #expr FileClose(VersionHandle)
+#define FirmwareHandle FileOpen(AddBackslash(SourcePath) + "..\..\FIRMWARE_VERSION")
+#if !FirmwareHandle
+  #error "Cannot read FIRMWARE_VERSION."
+#endif
+#define FirmwareVersion Trim(FileRead(FirmwareHandle))
+#expr FileClose(FirmwareHandle)
+#define WiredHandle FileOpen(AddBackslash(SourcePath) + "..\..\WIRED_FIRMWARE_VERSION")
+#if !WiredHandle
+  #error "Cannot read WIRED_FIRMWARE_VERSION."
+#endif
+#define WiredVersion Trim(FileRead(WiredHandle))
+#expr FileClose(WiredHandle)
 #define MyAppName "SoundConvertClient"
 #define MyShortcutName "USB 音频桥接工具"
 #define MyAppId "E6F57A8B-358D-4EA4-BFC6-C5BA6AA761D3"
@@ -20,6 +32,11 @@
 #endif
 #ifndef MyCompression
   #define MyCompression "lzma2"
+#endif
+#define UsbFirmwareDir AddBackslash(MyPublishDir) + "Firmware\" + FirmwareVersion + "\"
+#define WiredFirmwareDir AddBackslash(MyPublishDir) + "Firmware\" + WiredVersion + "\"
+#if !FileExists(WiredFirmwareDir + "SoundConvertBoard.uf2") || !FileExists(WiredFirmwareDir + "SoundConvertBoard.uf2.manifest.json") || !FileExists(UsbFirmwareDir + "SoundConvertBoardWireless.uf2") || !FileExists(UsbFirmwareDir + "SoundConvertBoardWireless.uf2.manifest.json") || !FileExists(UsbFirmwareDir + "SoundConvertBoardWireless-partitions.uf2")
+  #error "Publish the matching USB firmware files and wireless manifest before packaging."
 #endif
 #if !FileExists(MyPublishDir + "\SoundConvertClient.exe") || !FileExists(MyPublishDir + "\SoundConvertClient.dll") || !FileExists(MyPublishDir + "\Engine\SoundConvertEngine.exe") || !FileExists(MyPublishDir + "\Engine\SoundConvertEngine.dll")
   #error "Publish the complete client and Engine before compiling this installer."
@@ -67,7 +84,7 @@ WizardStyle=modern
 SetupLogging=yes
 UninstallLogging=yes
 SetupMutex=SoundConvertClient.Setup
-; Running programs must be exited by the user, including silent installation.
+; The client must stop its engine through its own Exit command.
 CloseApplications=no
 RestartApplications=no
 AlwaysRestart=no
@@ -81,6 +98,7 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 
 [Files]
 ; Keep native libraries, .NET runtimes, Engine and notices. Never ship user data.
+Source: "Close-InstalledClient.ps1"; Flags: dontcopy
 Source: "{#MyPublishDir}\*"; DestDir: "{app}"; Excludes: "*.pdb,*.log,*.tmp,*.bak,settings.json,devices.json,events.jsonl*,\diagnostics,\logs,\Maintenance"; Flags: ignoreversion recursesubdirs createallsubdirs
 ; Cache the complete installer for the Windows Modify action. Self-repair skips
 ; overwriting its own running package; the original uninstall log still owns it.
@@ -98,6 +116,10 @@ Type: files; Name: "{autodesktop}\{#MyShortcutName}.lnk"; Tasks: not desktopicon
 Filename: "{app}\SoundConvertClient.exe"; Description: "{cm:LaunchProgram,SoundConvertClient}"; WorkingDir: "{app}"; Flags: nowait postinstall skipifsilent runasoriginaluser
 
 [CustomMessages]
+chinesesimplified.CloseForUpdate=安装目录中的程序正在使用。是否退出 USB 音频桥接工具并停止后台，然后继续安装？播放和麦克风连接将中断。
+english.CloseForUpdate=The installed application is in use. Exit USB Audio Bridge and stop its engine to continue installing? Playback and microphone connections will stop.
+chinesesimplified.UpdateBlocked=无法替换安装目录中的程序文件。请等待固件写入或 USB 配网完成，从托盘退出前台和后台，然后重试。%n%1
+english.UpdateBlocked=Cannot replace the installed program files. Allow firmware or USB setup operations to finish, exit the client and engine from the tray, then retry.%n%1
 chinesesimplified.Running=SoundConvertClient 前台或 SoundConvertEngine 后台仍在运行（包括托盘及其他登录会话）。请从托盘选择“退出”，确认前台和后台均已退出后重试。
 english.Running=SoundConvertClient or SoundConvertEngine is running, possibly in the tray or another login session. Exit the application and its engine before retrying.
 chinesesimplified.ProcessCheckFailed=无法检查程序运行状态，已停止操作。请确认 Windows Management Instrumentation (WMI) 服务可用后重试。
@@ -114,6 +136,8 @@ chinesesimplified.Repair=修改／修复
 english.Repair=Modify / repair
 chinesesimplified.Upgrade=升级
 english.Upgrade=Upgrade
+chinesesimplified.UpdateVersions=已安装 V%1，准备安装 V%2。%n%n安装目录%n%3
+english.UpdateVersions=Installed version: V%1. Package version: V%2.%n%nInstallation folder%n%3
 chinesesimplified.MaintenanceDetails=已安装：V%1%n安装包：V%2%n目录：%3%n%n相同版本执行修改／修复，较新版本执行升级。下一页可调整桌面快捷方式。配置和设备记录保持原样。
 english.MaintenanceDetails=Installed: V%1%nPackage: V%2%nFolder: %3%n%nThe same version repairs this installation; a newer version upgrades it. Desktop shortcut options can be changed on the following page. Settings and remembered devices are preserved.
 chinesesimplified.DirectoryChanged=修改／升级必须使用原安装目录：%n%1%n如需迁移目录，请先卸载并保留配置，再重新安装。
@@ -135,7 +159,7 @@ const
   ProfileListKey = 'Software\Microsoft\Windows NT\CurrentVersion\ProfileList';
 var
   InstalledDirectory, InstalledVersion: String;
-  ExistingInstallation, DeleteConfigSelected: Boolean;
+  ExistingInstallation, UpdateMode, DeleteConfigSelected: Boolean;
   ConfigDirectories: TStringList;
 
 function HasParameter(const Value: String): Boolean;
@@ -197,9 +221,9 @@ begin
     'Inno Setup: App Path', InstalledDirectory);
   if ExistingInstallation then
     RegQueryStringValue(HKA, UninstallKey, 'DisplayVersion', InstalledVersion);
-  ErrorText := ApplicationStateError;
-  if ErrorText = '' then ErrorText := InstalledVersionError;
-  if (ErrorText = '') and (HasParameter('/UPDATE') or HasParameter('/MODIFY')) and
+  UpdateMode := HasParameter('/UPDATE');
+  ErrorText := InstalledVersionError;
+  if (ErrorText = '') and (UpdateMode or HasParameter('/MODIFY')) and
      (not ExistingInstallation) then ErrorText := CustomMessage('MissingInstallation');
   Result := ErrorText = '';
   if not Result then SuppressibleMsgBox(ErrorText, mbError, MB_OK, IDOK);
@@ -207,30 +231,90 @@ end;
 
 procedure InitializeWizard;
 begin
-  if ExistingInstallation and (not WizardSilent) then
+  if ExistingInstallation and (not WizardSilent) and (not UpdateMode) then
     CreateOutputMsgPage(wpWelcome, CustomMessage('MaintenanceTitle'),
       CustomMessage('MaintenanceDescription'), FmtMessage(CustomMessage('MaintenanceDetails'), [
       InstalledVersion, '{#MyAppVersion}', InstalledDirectory]));
+end;
+
+function ShouldSkipPage(PageID: Integer): Boolean;
+begin
+  Result := UpdateMode and (PageID < wpReady);
 end;
 
 procedure CurPageChanged(CurPageID: Integer);
 begin
   if ExistingInstallation and (CurPageID = wpReady) then
   begin
+    if UpdateMode then
+      WizardForm.ReadyMemo.Text := FmtMessage(CustomMessage('UpdateVersions'), [InstalledVersion, '{#MyAppVersion}', InstalledDirectory]);
     if InstalledVersion = '{#MyAppVersion}' then
       WizardForm.NextButton.Caption := CustomMessage('Repair')
     else WizardForm.NextButton.Caption := CustomMessage('Upgrade');
   end;
 end;
 
-function PrepareToInstall(var NeedsRestart: Boolean): String;
+// Opening for write without truncation also detects image locks in other sessions.
+function LockedImage: String;
+var I: Integer; ImagePath: String; Stream: TFileStream;
 begin
-  Result := ApplicationStateError;
-  if Result = '' then Result := InstalledVersionError;
+  Result := '';
+  for I := 0 to 1 do
+  begin
+    if I = 0 then ImagePath := ExpandConstant('{app}\SoundConvertClient.exe')
+    else ImagePath := ExpandConstant('{app}\Engine\SoundConvertEngine.exe');
+    if FileExists(ImagePath) then
+    begin
+      try
+        Stream := TFileStream.Create(ImagePath, fmOpenWrite or fmShareDenyNone);
+        Stream.Free;
+      except
+        Result := ImagePath;
+        Exit;
+      end;
+    end;
+  end;
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var ImagePath: String; ExitCode, Attempt: Integer;
+begin
+  Result := InstalledVersionError;
   if (Result = '') and ExistingInstallation and
      (CompareText(RemoveBackslashUnlessRoot(ExpandFileName(InstalledDirectory)),
       RemoveBackslashUnlessRoot(ExpandFileName(ExpandConstant('{app}')))) <> 0) then
     Result := FmtMessage(CustomMessage('DirectoryChanged'), [InstalledDirectory]);
+  if Result <> '' then Exit;
+
+  ImagePath := LockedImage;
+  if ImagePath = '' then Exit;
+  Result := FmtMessage(CustomMessage('UpdateBlocked'), [ImagePath]);
+  if HasParameter('/NOCLOSEAPPLICATIONS') then Exit;
+  if not WizardSilent then
+    if MsgBox(CustomMessage('CloseForUpdate'), mbConfirmation, MB_YESNO) <> IDYES then Exit;
+
+  ExtractTemporaryFile('Close-InstalledClient.ps1');
+  if not ExecAndLogOutput(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
+    '-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' +
+    ExpandConstant('{tmp}\Close-InstalledClient.ps1') + '" -ClientPath "' +
+    ExpandConstant('{app}\SoundConvertClient.exe') + '"', ExpandConstant('{tmp}'),
+    SW_HIDE, ewWaitUntilTerminated, ExitCode, nil) or (ExitCode <> 0) then
+  begin
+    Log(Format('Client exit helper failed (%d).', [ExitCode]));
+    if LockedImage = '' then Result := '';
+    Exit;
+  end;
+  for Attempt := 0 to 120 do
+  begin
+    ImagePath := LockedImage;
+    if ImagePath = '' then
+    begin
+      Result := '';
+      Exit;
+    end;
+    Sleep(250);
+  end;
+  Result := FmtMessage(CustomMessage('UpdateBlocked'), [ImagePath]);
 end;
 
 procedure RemoveOwnedLegacyShortcut(const ShortcutPath, TargetPath: String);
@@ -267,12 +351,16 @@ begin
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
-var ErrorText: String;
+var ImagePath: String;
 begin
   if CurStep = ssInstall then
   begin
-    ErrorText := ApplicationStateError;
-    if ErrorText <> '' then RaiseException(ErrorText);
+    ImagePath := LockedImage;
+    if ImagePath <> '' then
+    begin
+      SuppressibleMsgBox(FmtMessage(CustomMessage('UpdateBlocked'), [ImagePath]), mbError, MB_OK, IDOK);
+      Abort;
+    end;
   end;
   if CurStep = ssPostInstall then RemoveLegacyShortcuts;
 end;

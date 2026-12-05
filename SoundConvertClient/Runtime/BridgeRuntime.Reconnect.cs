@@ -64,6 +64,7 @@ public sealed partial class BridgeRuntime
     async Task HandleUnexpectedDisconnectAsync(string reason)
     {
         if (shuttingDown || reconnectPending) return;
+        Log("管理连接中断：" + reason);
         reconnectResumeListening = listeningIntent;
         reconnectResumeMicrophone = microphoneIntent;
         // Drop stale writers and media objects even when automatic reconnect is off.
@@ -83,7 +84,7 @@ public sealed partial class BridgeRuntime
                 cancellation.Token.ThrowIfCancellationRequested();
                 ++reconnectAttempts;
                 if (!string.IsNullOrEmpty(PendingTransaction)) throw new InvalidOperationException("网络配置事务待处理，自动重连已停止。");
-                var adapters = networkAdapters().Where(a => a.Id == target.AdapterId && a.IsUp && a.HasIpv4).ToArray();
+                var adapters = networkAdapters().Where(a => a.Id == target.AdapterId && a.CanSearch).ToArray();
                 var adapter = adapters.SingleOrDefault(a => a.Address == target.LocalAddress)
                     ?? (adapters.Length == 1 ? adapters[0] : null)
                     ?? throw new IOException("原网卡未连接、没有 IPv4 或存在多条不明确地址，等待原网卡恢复。");
@@ -91,7 +92,7 @@ public sealed partial class BridgeRuntime
                 // A successful manual connection may use a gateway. Keep trying
                 // that known address on its original NIC; discovered replacements
                 // still have to match the same device and the selected subnet.
-                bool ReachableSubnet(string address) => address == target.Address || FormatPolicy.SameSubnet(address, adapter.Address, adapter.Mask);
+                bool ReachableSubnet(string address) => address == target.Address || (adapter.IsBluetooth ? WindowsBluetooth.IsAddress(address) : FormatPolicy.SameSubnet(address, adapter.Address, adapter.Mask));
                 await AutoConnectFlow.RunAsync(target.Identity, target.Address, target.Port,
                     async (address, port, identity) =>
                     {
@@ -109,7 +110,7 @@ public sealed partial class BridgeRuntime
                     {
                         if (reconnectResumeListening)
                         {
-                            try { if (UsbState == "RUNNING") await ApplyOutputFormats(); await Listen(); }
+                            try { if(string.IsNullOrEmpty(PendingTransaction))await StartConnectedPlayback(); }
                             catch (DeviceException e) when (e.Code is "WAITING_USB" or "USB_EMULATION_STOPPED" or "USB_EMULATION_TRANSITION_BUSY")
                             { PlaybackLabel = "连接已恢复，等待 USB 音源就绪。"; }
                             catch (Exception e) when (control?.IsConnected == true && !resume.IsCancellationRequested)

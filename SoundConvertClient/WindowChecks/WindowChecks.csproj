@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../App/SoundConvertClient.csproj" />
+  </ItemGroup>
+  <Target Name="CopyFirmwareTestEngine" AfterTargets="Build">
+    <ItemGroup><FirmwareTestEngine Include="../App/bin/$(Configuration)/$(TargetFramework)/Engine/**/*" /></ItemGroup>
+    <Copy SourceFiles="@(FirmwareTestEngine)" DestinationFiles="@(FirmwareTestEngine->'$(OutDir)Engine/%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true"/>
+  </Target>
+</Project>

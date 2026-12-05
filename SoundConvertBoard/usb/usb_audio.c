@@ -10,7 +10,7 @@
 #include "usb_host_control.h"
 #include "usb_control_notify.h"
 
-#define BLOCK_COUNT 8u
+#define BLOCK_COUNT 32u
 #define VOLUME_MIN (-60 * 256)
 #define VOLUME_MAX 0
 // Host scalar APIs can produce fractional dB. Preserve the full UAC1 Q8.8
@@ -158,20 +158,30 @@ void usb_audio_get_names(char *product, char *manufacturer, char *playback) {
   usb_descriptors_get_names(product, manufacturer, playback);
   critical_section_exit(&status_lock);
 }
-bool usb_audio_read_block(usb_audio_block_t *block) {
+unsigned usb_audio_published_blocks(void){
+  return atomic_load_explicit(&write_index,memory_order_acquire);
+}
+unsigned usb_audio_blocks_before(unsigned boundary){
+  unsigned rd=atomic_load_explicit(&read_index,memory_order_relaxed);
+  return (int32_t)(boundary-rd)>0?boundary-rd:0;
+}
+bool usb_audio_read_before(usb_audio_block_t *block,unsigned boundary,uint32_t max_age_us) {
   for (unsigned attempts=0; attempts<BLOCK_COUNT; ++attempts) {
     unsigned rd=atomic_load_explicit(&read_index, memory_order_relaxed);
     unsigned wr=atomic_load_explicit(&write_index, memory_order_acquire);
-    if (rd == wr) return false;
+    if (rd == wr || (int32_t)(boundary-rd)<=0) return false;
     unsigned depth=wr-rd;if(depth>atomic_load_explicit(&queue_peak_blocks,memory_order_relaxed))atomic_store_explicit(&queue_peak_blocks,depth,memory_order_relaxed);
     *block=blocks[rd % BLOCK_COUNT];
     atomic_store_explicit(&read_index, rd+1, memory_order_release);
     if (block->generation != atomic_load_explicit(&generation, memory_order_acquire))
       atomic_fetch_add_explicit(&obsolete_frames, block->frames, memory_order_relaxed);
     else {uint32_t age=time_us_32()-block->captured_us;if(age>atomic_load_explicit(&block_age_max_us,memory_order_relaxed))atomic_store_explicit(&block_age_max_us,age,memory_order_relaxed);
-      if(age>UAB_AUDIO_BLOCK_DEADLINE_US)atomic_fetch_add_explicit(&expired_frames,block->frames,memory_order_relaxed);else return true;}
+      if(age>max_age_us)atomic_fetch_add_explicit(&expired_frames,block->frames,memory_order_relaxed);else return true;}
   }
   return false;
+}
+bool usb_audio_read_block(usb_audio_block_t *block){
+  return usb_audio_read_before(block,usb_audio_published_blocks(),UAB_AUDIO_BLOCK_DEADLINE_US);
 }
 unsigned usb_audio_queued_blocks(void) {
   unsigned rd=atomic_load_explicit(&read_index,memory_order_relaxed);

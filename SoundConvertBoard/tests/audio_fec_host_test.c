@@ -18,6 +18,12 @@ int main(void){
     assert(!memcmp(repair,data[missing],lengths[missing]));
   }
   assert(!uab_audio_fec_push(&f,data[3],lengths[3],2000));
+  assert(uab_audio_fec_schedule(&f,2001,0)==UAB_FEC_SEND && f.ready);
+  assert(uab_audio_fec_schedule(&f,2002,1)==UAB_FEC_YIELD_TO_AUDIO && !f.ready);
+  assert(uab_audio_fec_schedule(&f,2003,0)==UAB_FEC_IDLE);
+  f.ready=true;f.ready_us=UINT32_MAX-2000;
+  assert(uab_audio_fec_schedule(&f,1999,0)==UAB_FEC_SEND);
+  assert(uab_audio_fec_schedule(&f,2000,1)==UAB_FEC_EXPIRED && !f.ready);
   uab_audio_fec_clear(&f);data[0][15]=8;assert(!uab_audio_fec_push(&f,data[0],lengths[0],1));assert(f.epoch==8&&f.mask==1);
   puts("PASS: production XOR-4 variable-length PCM parity, every single loss, duplicates and generation isolation");return 0;
 }

@@ -164,6 +164,21 @@ public sealed partial class MainViewModel
     public System.Boolean NetworkFecEnabled { get => Get<System.Boolean>(nameof(NetworkFecEnabled)); set => SetRemote(nameof(NetworkFecEnabled), value); }
     public UsbAudioBridge.AudioTransportCodec TransportCodec { get => Get<UsbAudioBridge.AudioTransportCodec>(nameof(TransportCodec)); set => SetRemote(nameof(TransportCodec), value); }
     public System.Int32 TransportCodecIndex { get => Get<System.Int32>(nameof(TransportCodecIndex)); set => SetRemote(nameof(TransportCodecIndex), value); }
+    public int SbcBitpool { get => Get<int>(nameof(SbcBitpool)); set => SetRemote(nameof(SbcBitpool),value); }
+    public bool CodecFallbackSupported=>Get<bool>(nameof(CodecFallbackSupported));
+    public bool AllowCodecFallback {get=>Get<bool>(nameof(AllowCodecFallback));set=>SetRemote(nameof(AllowCodecFallback),value);}
+    public bool HasCodecFallbackStatus => Get<bool>(nameof(HasCodecFallbackStatus));
+    public string CodecFallbackStatus => Get<string>(nameof(CodecFallbackStatus))??"";
+    public bool AutoBufferEnabled { get=>Get<bool>(nameof(AutoBufferEnabled)); set=>SetRemote(nameof(AutoBufferEnabled),value); }
+    public bool AutoSendIntervalEnabled { get=>Get<bool>(nameof(AutoSendIntervalEnabled)); set=>SetRemote(nameof(AutoSendIntervalEnabled),value); }
+    public int BufferSliderMs { get=>Get<int>(nameof(BufferSliderMs)); set=>SetRemote(nameof(BufferSliderMs),value); }
+    public int IntervalSliderMs { get=>Get<int>(nameof(IntervalSliderMs)); set=>SetRemote(nameof(IntervalSliderMs),value); }
+    public string TuningStatus => Get<string>(nameof(TuningStatus))??"";
+    public bool TimedSendingEnabled { get => Get<bool>(nameof(TimedSendingEnabled)); set => SetRemote(nameof(TimedSendingEnabled),value); }
+    public bool TimedSendSupported => Get<bool>(nameof(TimedSendSupported));
+    public bool TimedSendActive => Get<bool>(nameof(TimedSendActive));
+    public bool SbcSelected => Get<bool>(nameof(SbcSelected));
+    public bool SbcSupported => Get<bool>(nameof(SbcSupported));
     public System.Boolean CompressionSupported { get => Get<System.Boolean>(nameof(CompressionSupported)); }
     public System.String BufferBudgetSummary { get => Get<System.String>(nameof(BufferBudgetSummary)); }
     public System.String[] NetworkModes { get => Get<System.String[]>(nameof(NetworkModes)); }

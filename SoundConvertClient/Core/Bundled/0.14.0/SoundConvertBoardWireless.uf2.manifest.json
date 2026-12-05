@@ -1,0 +1,7 @@
+{
+  "board_model": "RP2350B-Plus-W",
+  "flash_bytes": 16777216,
+  "sha256": "7676c4b30ba90f2b175f587cb0f78f87d41bb2451df1cb4c6b7acac76475cb61",
+  "hardware_validation": "PENDING",
+  "release_ready": false
+}

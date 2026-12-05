@@ -2,8 +2,10 @@ using System.Buffers.Binary;
 using System.Security.Cryptography;
 using System.Text;
 using UsbAudioBridge;
+if(args is ["--lan-firmware", var packagePath]) { await UsbAudioBridge.Checks.LanFirmwareChecks.RunAsync(packagePath); return; }
 if(args.FirstOrDefault()=="--audio-extension-benchmark") { UsbAudioBridge.Checks.AudioExtensionBenchmark.Run(args[1]); return; }
-int count = 0; void Check(bool condition, string name) { if (!condition) throw new Exception(name); count++; }
+if(args.Contains("--provisioning-only")){Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(new{ok=true,checks=await UsbAudioBridge.Checks.ProvisioningChecks.RunAsync(),scope="offline provisioning codec/client and board image rejection"}));return;}
+int count = await UsbAudioBridge.Checks.AdaptiveFirmwareChecks.RunAsync(); void Check(bool condition, string name) { if (!condition) throw new Exception(name); count++; }
 void Reject(Action action, string name) { try { action(); } catch (Exception ex) when (ex is InvalidDataException or System.Text.Json.JsonException or DecoderFallbackException) { count++; return; } throw new Exception("Expected rejection: " + name); }
 var descriptor = new StreamDescriptor(0x12345678, 0x87654321, 0xFEDCBA9876543210, 49162, 49162);
 byte[] Audio(ulong index = 0, uint sequence = 0) { byte[] b = new byte[240]; "UABA"u8.CopyTo(b); b[4] = 1; b[5] = 48; Wire.Write32(b, 8, descriptor.StreamId); Wire.Write32(b, 12, descriptor.Epoch); Wire.Write32(b, 16, sequence); Wire.Write64(b, 20, index); Wire.Write32(b, 28, 48000); Wire.Write16(b, 32, 48); b[34] = 2; b[35] = 1; Wire.Write16(b, 36, 192); Wire.Write64(b, 40, descriptor.Token); for (int i = 48; i < 240; i += 4) { BinaryPrimitives.WriteInt16LittleEndian(b.AsSpan(i), short.MaxValue); BinaryPrimitives.WriteInt16LittleEndian(b.AsSpan(i + 2), short.MinValue); } return b; }
@@ -25,9 +27,11 @@ count+=await UsbAudioBridge.Checks.MicrophoneHotPathChecks.RunAsync();count+=awa
 count+=UsbAudioBridge.Checks.AudioExtensionChecks.Run();count+=UsbAudioBridge.Checks.AudioUpgradeChecks.Run();
 count+=UsbAudioBridge.Checks.AudioFecChecks.Run();
 count+=UsbAudioBridge.Checks.ImaAdpcmChecks.Run();
+count+=await UsbAudioBridge.Checks.SbcChecks.RunAsync();
 count+=UsbAudioBridge.Checks.RtpPcmChecks.Run();
 count+=await UsbAudioBridge.Checks.CaptureChecks.RunAsync();
 count+=await UsbAudioBridge.Checks.FirmwareUf2Checks.RunAsync();
+count+=await UsbAudioBridge.Checks.ProvisioningChecks.RunAsync();
 count+=await UsbAudioBridge.Checks.UdpPortChecks.RunAsync();
 Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(new { ok = true, checks = count, scope = "offline protocol and audio; not hardware acceptance", threading_regression=UsbAudioBridge.Checks.AudioThreadingChecks.LastResult }));
 sealed class FragmentStream(byte[] bytes) : MemoryStream(bytes) { public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken ct = default) => base.ReadAsync(buffer[..Math.Min(buffer.Length, 1)], ct); }

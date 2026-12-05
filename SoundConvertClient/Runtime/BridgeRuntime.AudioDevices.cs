@@ -42,7 +42,7 @@ public sealed partial class BridgeRuntime
             {
                 var outputs=outputControl.Endpoints().Where(x=>x.IsSystemDefault||!IsBoardPollEndpoint(x.DeviceId,x.Name,product,serial,outputControl is WindowsOutputAudioControl)).ToArray();
                 var inputs=inputControl.Endpoints().Where(x=>x.IsSystemDefault||!IsBoardPollEndpoint(x.DeviceId,x.Name,product,serial,inputControl is WindowsInputAudioControl)).ToArray();
-                var nextOut=outputs.FirstOrDefault(x=>x.Id==selectedOut?.Id);var nextIn=inputs.FirstOrDefault(x=>x.Id==selectedIn?.Id);
+                var nextOut=OutputEndpoint.Preferred(outputs,selectedOut?.Id);var nextIn=inputs.FirstOrDefault(x=>x.Id==selectedIn?.Id);
                 bool safeOut=nextOut?.DeviceId is not null&&!IsBoardPollEndpoint(nextOut.DeviceId,nextOut.Name,product,serial,outputControl is WindowsOutputAudioControl);
                 bool safeIn=nextIn?.DeviceId is not null&&!IsBoardPollEndpoint(nextIn.DeviceId,nextIn.Name,product,serial,inputControl is WindowsInputAudioControl);
                 OutputSnapshot? outputState=null;InputSnapshot? inputState=null;string? outputError=null,inputError=null;
@@ -69,7 +69,7 @@ public sealed partial class BridgeRuntime
                 outputPollingStage="applying-cached-result";
                 string? oldOutput=SelectedOutput?.DeviceId,oldInput=SelectedInput?.DeviceId;
                 bool outputChanged=oldOutput!=result.Output?.DeviceId,inputChanged=oldInput!=result.Input?.DeviceId;
-                bool restartOutput=outputChanged||result.Output?.IsSystemDefault==true&&listeningIntent&&(audio is null||audio.Failure is not null);
+                bool restartOutput=outputChanged||result.SafeOutput&&listeningIntent&&(audio is null||audio.Failure is not null);
                 bool restartInput=inputChanged||result.Input?.IsSystemDefault==true&&microphoneIntent&&microphoneCapture is null;
                 uint oldMask=supportedOutputFormats;string oldFormat=OutputFormat;
                 refreshingOutputs=inputRefreshing=true;
@@ -107,7 +107,7 @@ public sealed partial class BridgeRuntime
                     if(stopOutput){await StopPlaybackCore();if(!StillCurrent())return;}
                     if(stopInput){await StopMicrophoneCore();if(!StillCurrent())return;}
                     if(updateFormats){await ApplyOutputFormats();if(!StillCurrent())return;}
-                    if(restartOutput&&result.SafeOutput&&outputAvailable&&listeningIntent&&audio is null&&IsConnected&&CanManage&&UsbState=="RUNNING")await StartPlayback();
+                    if(restartOutput&&result.SafeOutput&&outputAvailable&&supportedOutputFormats!=0&&listeningIntent&&audio is null&&IsConnected&&CanManage&&UsbState=="RUNNING")await StartPlayback();
                     if(restartInput&&result.SafeInput&&inputSnapshot is not null&&microphoneIntent&&MicrophoneSupported&&IsConnected&&CanManage&&UsbState=="RUNNING")await StartMicrophoneCore();
                 }
                 RefreshToggleButtons();
@@ -141,7 +141,7 @@ public sealed partial class BridgeRuntime
         bool inputChanged = oldInput != SelectedInput?.DeviceId;
         bool safeOutput = SelectedOutput?.DeviceId is not null && !IsBoardOutput(SelectedOutput);
         bool safeInput = SelectedInput?.DeviceId is not null && !IsBoardInput(SelectedInput);
-        bool restartOutput = outputChanged || SelectedOutput?.IsSystemDefault == true && listeningIntent && (audio is null || audio.Failure is not null);
+        bool restartOutput = outputChanged || safeOutput && listeningIntent && (audio is null || audio.Failure is not null);
         bool restartInput = inputChanged || SelectedInput?.IsSystemDefault == true && microphoneIntent && microphoneCapture is null;
         if (restartOutput || !safeOutput && audio is not null) await StopPlaybackCore();
         if (inputChanged || !safeInput && microphoneCapture is not null) await StopMicrophoneCore();
@@ -149,7 +149,7 @@ public sealed partial class BridgeRuntime
         if (restartInput || inputSnapshot is null) await RefreshInputState();
         if ((formatChanged || inputChanged) && outputAvailable && IsConnected && CanManage && UsbState == "RUNNING" && string.IsNullOrEmpty(PendingTransaction))
             await ApplyOutputFormats();
-        if (restartOutput && safeOutput && outputAvailable && listeningIntent && audio is null && IsConnected && CanManage && UsbState == "RUNNING")
+        if (restartOutput && safeOutput && outputAvailable && supportedOutputFormats!=0 && listeningIntent && audio is null && IsConnected && CanManage && UsbState == "RUNNING")
             await StartPlayback();
         if (restartInput && safeInput && inputSnapshot is not null && microphoneIntent && MicrophoneSupported && IsConnected && CanManage && UsbState == "RUNNING")
             await StartMicrophoneCore();

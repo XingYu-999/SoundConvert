@@ -14,7 +14,7 @@ android {
         minSdk = 24
         targetSdk = 37
         versionCode = 1
-        versionName = "1.0"
+        versionName = "0.1.0-dev"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -32,6 +32,12 @@ android {
     }
     buildFeatures {
         compose = true
+    }
+    testOptions {
+        unitTests.all {
+            // Keep native test lookup independent from a Windows PATH containing quotes.
+            it.systemProperty("java.library.path", layout.buildDirectory.dir("test-native").get().asFile.absolutePath)
+        }
     }
 }
 

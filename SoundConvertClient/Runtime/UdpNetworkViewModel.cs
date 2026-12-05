@@ -17,6 +17,7 @@ public sealed partial class BridgeRuntime
         if (!string.IsNullOrWhiteSpace(selection.Mac) && !string.Equals(peer.Device.Mac, selection.Mac, StringComparison.OrdinalIgnoreCase))
             throw new IOException("设备 MAC 与原搜索结果不一致，已停止配置。");
         udpPeers[peer.Device.DeviceId + "|" + peer.AdapterName] = peer;
+        BundledFirmware.RequireCompatible(peer.Device.Model,peer.Device.Firmware);
         return FreezeConfigurationIdentity(peer);
     }
     public bool CanModifyDiscoveredIp => !IsBusy && !IsConnected && !IsReconnecting && string.IsNullOrEmpty(PendingTransaction)
@@ -143,7 +144,7 @@ public sealed partial class BridgeRuntime
     }
 
     readonly Dictionary<string,UdpPeer> udpPeers=new();string pendingBroadcastAdapter="";
-    public bool CanDiscoverBroadcast => CanDiscover;
+    public bool CanDiscoverBroadcast => CanDiscover && !BluetoothPath;
     public string UdpDiscoveryHint => "通过所选网卡发送 UDP 广播；支持同一广播域内的不同 IP 子网。";
     public string BroadcastAvailability => "UDP 广播无需额外驱动。";
     public Task DiscoverBroadcast() => Discover();

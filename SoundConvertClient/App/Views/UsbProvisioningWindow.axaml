@@ -1,0 +1,55 @@
+<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:p="using:SoundConvertClient.Runtime.Provisioning" x:Class="SoundConvertClient.Views.UsbProvisioningWindow"
+        x:CompileBindings="False" Title="USB 网络配置" Width="780" Height="850" MinWidth="660" MinHeight="650"
+        Background="{StaticResource Canvas}" WindowStartupLocation="CenterOwner" FontFamily="Microsoft YaHei UI, Segoe UI">
+  <Grid RowDefinitions="*,Auto">
+    <ScrollViewer><StackPanel Margin="24" Spacing="16">
+      <TextBlock Text="USB 网络配置" Classes="title"/>
+      <TextBlock Text="RP2350B-Plus-W · Type-C 维护模式" Classes="caption"/>
+      <Border Classes="card"><StackPanel Spacing="10">
+        <TextBlock Text="连接开发板" Classes="section"/>
+        <TextBlock Text="首次上电自动进入配网；已有配置时，将 GPIO2 接 GND 后重新上电。配网时将 Type-C 接到本电脑。" TextWrapping="Wrap"/>
+        <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+          <ComboBox Name="Devices" HorizontalAlignment="Stretch" PlaceholderText="未发现维护设备">
+            <ComboBox.ItemTemplate><DataTemplate DataType="p:UsbProvisioningDevice"><TextBlock Text="{Binding DisplayName}"/></DataTemplate></ComboBox.ItemTemplate>
+          </ComboBox>
+          <Button Grid.Column="1" Content="刷新" Click="RefreshClicked"/>
+          <Button Name="ConnectButton" Grid.Column="2" Content="连接" Click="ConnectClicked"/>
+        </Grid>
+        <TextBlock Name="Identity" Text="尚未连接" TextWrapping="Wrap" Classes="caption"/>
+      </StackPanel></Border>
+      <Border Classes="card"><StackPanel Spacing="10">
+        <Grid ColumnDefinitions="*,Auto"><TextBlock Text="Wi-Fi 设置" Classes="section"/><Button Name="ScanButton" Grid.Column="1" Content="扫描附近网络" Click="ScanClicked" IsEnabled="False"/></Grid>
+        <ComboBox Name="Networks" HorizontalAlignment="Stretch" PlaceholderText="可扫描选择，也可手动输入隐藏网络" SelectionChanged="NetworkSelected"/>
+        <TextBlock Text="SSID（1–32 字节）"/><TextBox Name="Ssid" PlaceholderText="输入 2.4 GHz 网络名称"/>
+        <TextBlock Text="密码（仅发送到开发板，不保存在电脑）"/><TextBox Name="Password" PasswordChar="●" PlaceholderText="WPA2 密码，8–63 个 ASCII 字符"/>
+        <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
+          <StackPanel Spacing="6"><TextBlock Text="国家/地区"/><ComboBox Name="Country" SelectedIndex="0" HorizontalAlignment="Stretch"><ComboBoxItem Content="CN"/><ComboBoxItem Content="US"/><ComboBoxItem Content="GB"/><ComboBoxItem Content="DE"/><ComboBoxItem Content="JP"/></ComboBox></StackPanel>
+          <StackPanel Grid.Column="1" Spacing="6"><TextBlock Text="安全模式"/><ComboBox Name="Security" SelectedIndex="0" HorizontalAlignment="Stretch"><ComboBoxItem Content="WPA2-Personal / AES"/><ComboBoxItem Content="开放网络（无密码）"/></ComboBox></StackPanel>
+        </Grid>
+        <TextBlock Text="IPv4：自动获取（DHCP）。首期音频为 48 kHz / 16-bit，支持双向传输。" Classes="caption" TextWrapping="Wrap"/>
+        <Button Name="TestButton" Content="测试连接" Click="TestClicked" IsEnabled="False" HorizontalAlignment="Left"/>
+      </StackPanel></Border>
+      <TextBlock Text="保存时 USB 会短暂断开。工具会按设备标识重连并查询已保存版本。完成后移除 GPIO2 跳线，再将开发板接回音频主机。" Classes="caption" TextWrapping="Wrap"/>
+      <Expander Header="忘记已保存的 Wi-Fi"><StackPanel Spacing="10" Margin="0,10,0,0">
+        <CheckBox Name="ForgetConfirmed" Content="清除开发板两份配置槽中的 Wi-Fi 凭据"/>
+        <Button Name="ForgetButton" Content="忘记 Wi-Fi" Click="ForgetClicked" IsEnabled="False" HorizontalAlignment="Left"/>
+      </StackPanel></Expander>
+    </StackPanel></ScrollViewer>
+    <Border Grid.Row="1" Background="{StaticResource Surface}" Padding="16,12"><StackPanel Spacing="10">
+      <Border Name="StatusCard" Background="#EDF2F7" Padding="16" CornerRadius="10"><StackPanel Spacing="8">
+        <TextBlock Name="Stage" Text="等待连接" FontSize="16" FontWeight="SemiBold"/>
+        <TextBlock Name="Status" Text="开发板无需预先拥有 IP 地址。" TextWrapping="Wrap"/>
+        <ProgressBar Name="Working" Height="3" IsIndeterminate="True" IsVisible="False"/>
+      </StackPanel></Border>
+      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+        <StackPanel Orientation="Horizontal" Spacing="8">
+          <Button Name="SaveButton" Content="保存到开发板" Click="SaveClicked" IsEnabled="False"/>
+          <Button Name="RollbackButton" Content="取消试连" Click="RollbackClicked" IsEnabled="False"/>
+          <Button Name="ExitButton" Content="退出配网并重启" Click="ExitClicked" IsEnabled="False"/>
+        </StackPanel>
+        <Button Grid.Column="1" Content="关闭" Click="CloseClicked"/>
+      </Grid>
+    </StackPanel></Border>
+  </Grid>
+</Window>

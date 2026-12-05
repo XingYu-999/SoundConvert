@@ -1,0 +1,78 @@
+[
+  {
+    "file": "example-source/C/01-LED/CMakeLists.txt",
+    "sha256": "5ed4414bfc5402174e4e03f09d0c8160cd91e878879941317783287eaed9e17b"
+  },
+  {
+    "file": "example-source/C/01-LED/picow_blink.c",
+    "sha256": "6c53e7550077db3ca3249a0bda797a62cbd8583673010d4b02809e0285dee532"
+  },
+  {
+    "file": "example-source/C/01-LED/picow_blink_fast_clock.c",
+    "sha256": "1f38945abbe57bfe4253de3a08bc6060b170555d5aaad33f7ab1927e21564745"
+  },
+  {
+    "file": "example-source/C/01-LED/picow_blink_slow_clock.c",
+    "sha256": "43f8e09d52115e0548ba103ad65f356f650d381f67a55ae6c1fd74a3b285950d"
+  },
+  {
+    "file": "example-source/C/02-WIFI/CMakeLists.txt",
+    "sha256": "41b45a19999f2a622fa17b93689c25722fdd7e6267c531ff2733b7b74faa75c7"
+  },
+  {
+    "file": "example-source/C/02-WIFI/lwipopts.h",
+    "sha256": "9e97d96b63993108dc2ef29dbeabe9992ccfafa5de6d64d50a8dce806f8e27ec"
+  },
+  {
+    "file": "example-source/C/02-WIFI/picow_wifi_scan.c",
+    "sha256": "c0691c9d42ee2c92161802c399b73d778731ce95666b4f3936eaa3b7d4ac0c36"
+  },
+  {
+    "file": "example-source/C/03-BLE/btstack_config.h",
+    "sha256": "2b5f70ab0fc5fcb18fa45a628045b8249480d0ab6e1d81e94a2ddb663e788b52"
+  },
+  {
+    "file": "example-source/C/03-BLE/client.c",
+    "sha256": "d5e285c27206707751579d4412e7dd9665517ca9b5c4c70ebe0b401f735a03ee"
+  },
+  {
+    "file": "example-source/C/03-BLE/CMakeLists.txt",
+    "sha256": "8920048b2e1fbcbe1b81054fae2012c01f24f473ebd40135acfe6b9c4c46f070"
+  },
+  {
+    "file": "example-source/C/03-BLE/lwipopts.h",
+    "sha256": "9e97d96b63993108dc2ef29dbeabe9992ccfafa5de6d64d50a8dce806f8e27ec"
+  },
+  {
+    "file": "example-source/C/03-BLE/server.c",
+    "sha256": "e82ba21d39d6029f90491dea5e84c8238d77cbe679a252412a7153081c15ed15"
+  },
+  {
+    "file": "example-source/C/03-BLE/server_common.c",
+    "sha256": "fdb3a52df01897304eaa2b0d8e3cbfa96c8698a6d056527e53f1daa04e839257"
+  },
+  {
+    "file": "example-source/C/03-BLE/server_common.h",
+    "sha256": "3c035d08a1ae704e7706a22a65db9c517063e632ec91c21709586bc975da53ca"
+  },
+  {
+    "file": "example-source/C/03-BLE/server_with_wifi.c",
+    "sha256": "009ffb2aef3520a62250f7f7185aa4a83a870ff2435502ce0292edd6d8f01bee"
+  },
+  {
+    "file": "example-source/C/boards/waveshare_rp2350b_plus_w.h",
+    "sha256": "4f9f2bc2a6ee64281efa8baa5bcad0b79e924e616802e8533f7ea41ecbbb8428"
+  },
+  {
+    "file": "schematic-extracted.txt",
+    "sha256": "0dc29b632086255dac3fc641e9928787b7f401cd3b3eb4d3287449e1d910a743"
+  },
+  {
+    "file": "rm2-extracted.txt",
+    "sha256": "48f3e56d318dc603917b9244a47e9ff26f52bb513846f409b82eca4a59415d21"
+  },
+  {
+    "file": "schematic-preview.png",
+    "sha256": "16f961f6b5244c52a834fa28447679c30d69849083bf95ce0ecbfdf464a54434"
+  }
+]

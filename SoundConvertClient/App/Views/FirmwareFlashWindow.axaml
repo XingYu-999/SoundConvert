@@ -1,15 +1,17 @@
 <Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vm="using:SoundConvertClient" xmlns:usb="using:UsbAudioBridge" xmlns:controls="using:SoundConvertClient.Controls"
         x:Class="SoundConvertClient.Views.FirmwareFlashWindow" x:DataType="vm:FirmwareFlashViewModel"
-        Title="USB 固件烧写" Width="820" Height="820" MinWidth="650" MinHeight="600"
+        Title="固件烧写与局域网升级" Width="820" Height="820" MinWidth="650" MinHeight="600"
         WindowStartupLocation="CenterOwner" Background="{StaticResource Canvas}"
         Icon="avares://SoundConvertClient/Assets/AppIcon.ico" FontFamily="Microsoft YaHei UI, Segoe UI">
+  <TabControl Name="FirmwareModes">
+  <TabItem Header="USB 烧写">
   <Grid RowDefinitions="*,Auto">
     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
       <StackPanel Margin="24" Spacing="16">
         <StackPanel Spacing="6">
           <TextBlock Text="USB 固件烧写" Classes="title"/>
-          <TextBlock Text="W5500-EVB-Pico2 · RP2350 · UF2" Classes="caption"/>
+          <TextBlock Text="W5500-EVB-Pico2 有线板 / RP2350B-Plus-W 无线板" Classes="caption"/>
         </StackPanel>
         <Border Classes="card"><StackPanel Spacing="10">
           <TextBlock Text="1. 让板卡进入 BOOTSEL 模式" Classes="section"/>
@@ -18,11 +20,12 @@
         </StackPanel></Border>
         <Border Classes="card"><StackPanel Spacing="10">
           <TextBlock Text="2. 选择固件文件" Classes="section"/>
+          <WrapPanel><Button Content="最新无线板固件" Command="{Binding UseBundledUsbCommand}" CommandParameter="RP2350B-Plus-W" Margin="0,0,8,4"/><Button Content="最新有线板固件" Command="{Binding UseBundledUsbCommand}" CommandParameter="W5500-EVB-Pico2" Margin="0,0,8,4"/><Button Content="无线板首次分区表" Command="{Binding UseBundledUsbCommand}" CommandParameter="partitions"/></WrapPanel>
           <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
             <TextBox Name="FirmwareFilePath" Text="{Binding FilePath, Mode=OneWay}" ToolTip.Tip="{Binding FilePath}" IsReadOnly="True" PlaceholderText="请选择本项目的 .uf2 固件" VerticalAlignment="Center"/>
-            <Button Name="ChooseFirmwareButton" Grid.Column="1" Content="选择 UF2…" Command="{Binding ChooseFileCommand}"/>
+            <Button Name="ChooseFirmwareButton" Grid.Column="1" Content="选择其他 UF2…" Command="{Binding ChooseFileCommand}"/>
           </Grid>
-          <TextBlock Name="FirmwareFileSummary" Text="{Binding FileSummary}" Classes="caption"/>
+          <TextBlock Name="FirmwareFileSummary" Text="{Binding FileSummary}" Classes="caption" TextWrapping="Wrap"/>
           <ProgressBar Height="3" IsIndeterminate="True" IsVisible="{Binding IsLoading}"/>
           <Expander Header="文件校验信息" IsVisible="{Binding HasFile}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
             <StackPanel Spacing="8" Margin="0,8,0,0">
@@ -43,7 +46,9 @@
             <Button Name="RefreshBootselButton" Grid.Column="1" Content="刷新" Command="{Binding RefreshCommand}"/>
           </Grid>
           <TextBlock Text="{Binding DriveSummary}" Classes="caption"/>
-          <TextBlock Text="启动盘只标识 RP2350 芯片，请确认所选设备是本项目的 W5500-EVB-Pico2 板卡。" Classes="caption"/>
+          <TextBlock Text="两种板卡的启动盘都标识为 RP2350，请核对板卡上的型号。" Classes="caption"/>
+          <CheckBox Name="ConfirmFirmwareBoard" Content="{Binding BoardConfirmationText}" IsVisible="{Binding HasFile}"
+                    IsEnabled="{Binding CanConfirmBoard}" IsChecked="{Binding BoardConfirmed, Mode=TwoWay}"/>
         </StackPanel></Border>
         <Expander Header="烧写日志" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
           <TextBox Name="FirmwareFlashLog" Text="{Binding Log, Mode=OneWay}" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap"
@@ -64,4 +69,31 @@
       </StackPanel>
     </Border>
   </Grid>
+  </TabItem>
+  <TabItem Header="局域网升级">
+    <ScrollViewer>
+      <StackPanel Margin="24" Spacing="16">
+        <TextBlock Text="局域网固件升级" Classes="title"/>
+        <TextBlock Text="已连接的无线板会自动核对身份。开始升级时，桌面端会暂停音频；板卡重启后会核对版本并恢复连接。首次安装 A/B 分区可使用「USB 烧写」。" Classes="caption" TextWrapping="Wrap"/>
+        <Border Classes="card"><StackPanel Spacing="10">
+          <TextBlock Text="目标板卡" Classes="section"/>
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+            <TextBox Name="LanFirmwareAddress" Text="{Binding LanAddress, Mode=TwoWay}" PlaceholderText="板卡 IPv4 地址" AutomationProperties.Name="板卡 IPv4 地址" IsEnabled="{Binding CanEditLanAddress}"/>
+            <Button Name="ProbeLanFirmware" Grid.Column="1" Content="检查设备" Command="{Binding ProbeLanCommand}"/>
+          </Grid>
+          <SelectableTextBlock Text="{Binding LanDeviceSummary}" TextWrapping="Wrap"/>
+        </StackPanel></Border>
+        <Border Classes="card"><StackPanel Spacing="10">
+          <TextBlock Text="升级包" Classes="section"/>
+          <WrapPanel><Button Content="{Binding BundledLabel}" Command="{Binding UseBundledLanCommand}" Margin="0,0,8,4"/><Button Name="ChooseLanFirmware" Content="选择其他 .scfw…" Command="{Binding ChooseLanCommand}"/></WrapPanel>
+          <TextBlock Text="{Binding LanFileSummary}" TextWrapping="Wrap"/>
+          <TextBlock Text="{Binding LanPackageNotice}" IsVisible="{Binding HasLanPackageNotice}" Classes="caption" TextWrapping="Wrap"/>
+        </StackPanel></Border>
+        <TextBlock Text="{Binding LanStatus}" TextWrapping="Wrap"/>
+        <ProgressBar Value="{Binding LanProgress}" Minimum="0" Maximum="100" Height="5"/>
+        <Button Name="StartLanFirmware" Content="{Binding LanAction}" Classes="primary" Command="{Binding UpdateLanCommand}" HorizontalAlignment="Right"/>
+      </StackPanel>
+    </ScrollViewer>
+  </TabItem>
+  </TabControl>
 </Window>

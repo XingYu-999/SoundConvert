@@ -6,6 +6,7 @@ public sealed partial class BridgeRuntime
 {
     ClockObservationMode clockMode;
     readonly ClockObservationStage clockStage=Enum.TryParse<ClockObservationStage>(Environment.GetEnvironmentVariable("UAB_CLOCK_STAGE"),true,out var level)&&Enum.IsDefined(level)?level:ClockObservationStage.Full;
+    bool boardClockObservation=true;
     ClockObservationSession? clockObservation;
     public IReadOnlyList<string> ClockModes{get;}=new[]{"原有控制（默认）","仅观测时间与频差","时钟辅助（实验）"};
     public string ClockStage=>clockStage.ToString();

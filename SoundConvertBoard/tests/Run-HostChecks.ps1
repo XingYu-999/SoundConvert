@@ -47,6 +47,7 @@ try {
     Invoke-Check 'network_name_host_test' @('network_name_host_test.c')
     Invoke-Check 'audio_packet_host_test' @('/I', '../usb', 'audio_packet_host_test.c')
     Invoke-Check 'ima_adpcm_host_test' @('/I', '../usb', 'ima_adpcm_host_test.c')
+    & (Join-Path $board '../firmware_common/tests/Write-SbcVectors.ps1') -Compiler $compiler -Board $board -PicoSdk $PicoSdk -Output $output
     Invoke-Check 'audio_tx_host_test' @('/I', '../usb', 'audio_tx_host_test.c')
     Invoke-Check 'udp_completion_host_test' @('udp_completion_host_test.c')
     Invoke-Check 'clock_observation_host_test' @('clock_observation_host_test.c')

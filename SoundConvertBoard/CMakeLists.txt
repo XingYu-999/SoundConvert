@@ -28,9 +28,9 @@ set(PICO_BOARD pico2 CACHE STRING "Board type")
 # Pull in Raspberry Pi Pico SDK (must be before project)
 include(pico_sdk_import.cmake)
 
-file(STRINGS "${CMAKE_CURRENT_LIST_DIR}/../VERSION" UAB_VERSION LIMIT_COUNT 1)
+file(STRINGS "${CMAKE_CURRENT_LIST_DIR}/../WIRED_FIRMWARE_VERSION" UAB_VERSION LIMIT_COUNT 1)
 project(SoundConvertBoard VERSION ${UAB_VERSION} LANGUAGES C CXX ASM)
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_LIST_DIR}/../VERSION")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_LIST_DIR}/../WIRED_FIRMWARE_VERSION")
 
 # Initialise the Raspberry Pi Pico SDK
 set(PICO_TINYUSB_PATH "D:/GithubClone/tinyusb" CACHE PATH "TinyUSB UAC1 source")
@@ -54,6 +54,7 @@ add_executable(SoundConvertBoard SoundConvertBoard.c uab_indicator.c uab_boot.c 
         ${PICO_SDK_PATH}/lib/mbedtls/library/sha256.c
         ${PICO_SDK_PATH}/lib/mbedtls/library/constant_time.c
         ${PICO_SDK_PATH}/lib/mbedtls/library/platform_util.c)
+include("${CMAKE_CURRENT_LIST_DIR}/../firmware_common/sbc.cmake")
 pico_add_linker_script_override_path(SoundConvertBoard ${CMAKE_CURRENT_LIST_DIR}/linker FILES pico_flash_region.ld)
 
 pico_set_program_name(SoundConvertBoard "SoundConvertBoard")

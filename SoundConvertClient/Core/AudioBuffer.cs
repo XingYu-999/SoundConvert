@@ -3,21 +3,21 @@ namespace UsbAudioBridge;
 /// <summary>Bounded source-index buffer, ratio-aware sinc ASRC and explicit short loss concealment.</summary>
 public sealed class AudioBuffer
 {
-    // 192 kHz * 100 ms + worst supported FIR history/lookahead and a packet must fit physically.
-    const int Capacity = 32768;
+    readonly int Capacity;
+    readonly ulong ringMask;
     readonly object gate = new();
     public AudioLevelMeter LevelMeter{get;}=new();uint meterGeneration;
     readonly TimeProvider clock;
-    readonly float[] samples = new float[Capacity * 2];
-    readonly ulong[] tags = new ulong[Capacity];
-    readonly bool[] valid = new bool[Capacity], concealed = new bool[Capacity];
+    readonly float[] samples;
+    readonly ulong[] tags;
+    readonly bool[] valid, concealed;
     readonly DriftController drift = new();
     readonly ClockAssistController clockAssist;
     readonly ArrivalTiming arrival = new();
     readonly SourceClockObserver sourceClock = new();
     readonly AudioTiming readTiming=new(),addTiming=new(),readWait=new(),addWait=new();
-    readonly float[] workLeft=new float[Capacity],workRight=new float[Capacity];
-    readonly int[] workIncomplete=new int[Capacity+1];
+    readonly float[] workLeft,workRight;
+    readonly int[] workIncomplete;
     readonly List<AudioUnderrunEvent> underrunEvents = new();
     AudioFormat sourceFormat = AudioFormat.Pcm16;
     SincFilter.Bank filter;
@@ -27,8 +27,14 @@ public sealed class AudioBuffer
     int tailRemaining, fadeInRemaining;
     long currentBurstFrames, lastPacket, firstPacketTimestamp, firstPlaybackTimestamp;
     long maximumReadTicks, readDeadlineMisses;
-    ulong origin, maxEnd, segmentStart, timeline;
+    ulong origin, maxEnd, segmentStart, timeline, lastDriftFrontier;
     int targetFrames = 192;
+    int? automaticCap;
+    bool movingReserve;
+    double reserveSlewPpm,frontierGapMs;
+    long lastFrontierAt;
+    public double ReserveSlewPpm { get { lock(gate)return reserveSlewPpm; } }
+    public double TakeFrontierGapMs(){lock(gate){double gap=frontierGapMs;frontierGapMs=0;return gap;}}
     float monitorGain = 1;
     bool monitorMute;
     int MaximumFrames => MaximumBufferMs * sourceFormat.SampleRate / 1000;
@@ -38,7 +44,13 @@ public sealed class AudioBuffer
 
     public AudioBuffer(int maximumBufferMs = 20, TimeProvider? timeProvider = null, int outputSampleRate = 48000,ResamplerQuality quality=ResamplerQuality.Balanced)
     {
-        if (maximumBufferMs is < 4 or > 100) throw new ArgumentOutOfRangeException(nameof(maximumBufferMs));
+        if (maximumBufferMs is < 4 or > 500) throw new ArgumentOutOfRangeException(nameof(maximumBufferMs));
+        // Cover the full 192 kHz source timeline plus FIR and packet headroom.
+        Capacity = 131072; // Allow the cap to change without reallocating on an audio thread.
+        ringMask = (uint)(Capacity-1);
+        samples = new float[Capacity*2]; tags = new ulong[Capacity];
+        valid = new bool[Capacity]; concealed = new bool[Capacity];
+        workLeft = new float[Capacity]; workRight = new float[Capacity]; workIncomplete = new int[Capacity+1];
         if (outputSampleRate is < 8000 or > 384000) throw new ArgumentOutOfRangeException(nameof(outputSampleRate));
         clock = timeProvider ?? TimeProvider.System; MaximumBufferMs = maximumBufferMs; OutputSampleRate = outputSampleRate;Quality=quality;
         clockAssist = new(drift);
@@ -47,7 +59,60 @@ public sealed class AudioBuffer
     }
     public AudioFormat SourceFormat { get { lock (gate) return sourceFormat; } }
     public int OutputSampleRate { get; }
-    public int MaximumBufferMs { get; }
+    public int MaximumBufferMs { get; private set; }
+    bool spliced;
+    ulong wireAnchor,ringAnchor;
+    int spliceFade;
+    float spliceLeft,spliceRight;
+    public long CodecHandovers {get;private set;}
+    public long HandoverSkippedFrames {get;private set;}
+
+    // The caller has verified the same USB generation on the same live control
+    // session. Play the old tail and join the first new samples at its end.
+    public void ContinueWithCodec(AudioPacket first,ulong expectedOldTimeline)
+    {
+        lock(gate){
+            if(!initialized||timeline!=expectedOldTimeline||sourceFormat!=first.Format||maxEnd==0)return;
+            ulong previousEnd=spliced&&maxEnd>=ringAnchor?wireAnchor+(maxEnd-ringAnchor):maxEnd;
+            wireAnchor=Math.Max(first.SampleIndex,previousEnd);
+            ringAnchor=maxEnd;timeline=first.TimelineId;spliced=true;CodecHandovers++;
+            HandoverSkippedFrames+=(long)(wireAnchor-previousEnd);
+            spliceFade=Math.Max(1,sourceFormat.SampleRate/1000);
+            spliceLeft=(float)Source(maxEnd-1,0);spliceRight=(float)Source(maxEnd-1,1);
+            arrival.Reset();sourceClock.Reset();lastPacket=lastFrontierAt=0;currentBurstFrames=0;
+        }
+    }
+    public void SetAutomaticMaximumBufferMs(int ms)
+    {
+        if(ms is <4 or >500)throw new ArgumentOutOfRangeException(nameof(ms));
+        lock(gate){
+            if(automaticCap==ms)return;
+            movingReserve=initialized&&(movingReserve||ms!=MaximumBufferMs);
+            automaticCap=ms;
+            if(ms>MaximumBufferMs || !initialized)MaximumBufferMs=ms;
+        }
+    }
+    public void SetMaximumBufferMs(int ms)
+    {
+        if(ms is <4 or >500)throw new ArgumentOutOfRangeException(nameof(ms));
+        lock(gate)
+        {
+            automaticCap=null;movingReserve=false;reserveSlewPpm=0;
+            if(ms==MaximumBufferMs)return;
+            int old=MaximumBufferMs;
+            MaximumBufferMs=ms;
+            if(!initialized)return;
+            double level=(maxEnd-origin)-position;
+            // Re-prime once when growing the reserve. On a decrease retain the
+            // newest PCM and fade the boundary rather than overflowing on arrival.
+            if(ms<old && level>MaximumFrames)
+            {
+                long trim=(long)Math.Ceiling(level-MaximumFrames);
+                position+=trim; PrefillTrimmedSourceFrames+=trim;
+            }
+            playing=false;drift.Reset();clockAssist.Reset();ppm=0;BeginTransition();
+        }
+    }
     public ResamplerQuality Quality{get;}
     public int FilterTaps=>filter.Taps;
     public double LookAheadMs=>filter.LookAhead/FramesPerMs;
@@ -57,19 +122,38 @@ public sealed class AudioBuffer
     public bool ShadowClockConfident=>sourceClock.Confident;
     public object TimingSnapshot()=>new{read=readTiming.Snapshot(),add=addTiming.Snapshot(),read_lock_wait=readWait.Snapshot(),add_lock_wait=addWait.Snapshot(),window="latest 2048 observations; read starts after one rendered second"};
     public int TargetFrames => targetFrames;
-    public double ConservativePrefillMs
+    public double ConservativePrefillMs=>ConservativePrefill(MaximumBufferMs);
+    internal static double AutomaticPrefillMs(int cap,double readMs) =>
+        Math.Max(0,cap-Math.Max(16,readMs+6));
+    double ConservativePrefill(int cap)
     {
-        get
-        {
-            if(MaximumBufferMs<40)return 0;
+            if(automaticCap.HasValue)return AutomaticPrefillMs(cap,CurrentReadFrames*1000d/OutputSampleRate);
+            if(cap<40)return 0;
             // An 80 ms cap previously prefilled only ~41 ms, insufficient for
             // the measured 42.8 ms delivery pause. Use the selected margin,
             // retaining room for a whole Windows refill (observed 22 ms),
             // FIR lookahead and a packet. This never changes the hard cap.
             double refillMs=LargestReadFrames*1000d/OutputSampleRate;
-            double headroomMs=Math.Max(24,refillMs+LookAheadMs+1);
-            return Math.Min(MaximumBufferMs,Math.Max(MaximumBufferMs/2d+1.5,MaximumBufferMs-headroomMs));
-        }
+            double headroomMs=Math.Max(cap>300?64:24,refillMs+LookAheadMs+1);
+            return Math.Min(cap,Math.Max(cap/2d+1.5,cap-headroomMs));
+    }
+
+    void FollowAutomaticReserve(double level,int demand)
+    {
+        if(automaticCap is not int goal)return;
+        // This is the level BEFORE consuming a callback. Adding demand
+        // again here made some smaller limits impossible to commit.
+        if(goal<MaximumBufferMs && (!playing ||
+            Math.Max(level,driftReferenceFrames)+4*FramesPerMs<=goal*FramesPerMs))
+            MaximumBufferMs=goal;
+        if(!playing){reserveSlewPpm=0;return;}
+        if(!movingReserve)return;
+        double target=Math.Max(demand+filter.LookAhead,ConservativePrefill(goal)*FramesPerMs+demand*.5);
+        double errorMs=(driftReferenceFrames-target)/FramesPerMs;
+        double desired=Math.Abs(errorMs)<=1?0:Math.Clamp(errorMs*350,-2500,2500);
+        double ramp=1500d*CurrentReadFrames/OutputSampleRate;
+        reserveSlewPpm+=Math.Clamp(desired-reserveSlewPpm,-ramp,ramp);
+        if(desired==0 && reserveSlewPpm==0 && MaximumBufferMs==goal)movingReserve=false;
     }
     public int LargestReadFrames { get; private set; }
     public int CurrentReadFrames { get; private set; }
@@ -115,6 +199,19 @@ public sealed class AudioBuffer
             addWait.Record(System.Diagnostics.Stopwatch.GetTimestamp()-addStarted);
             long now = clock.GetTimestamp();
             bool changed = sourceFormat != packet.Format || initialized && timeline != packet.TimelineId;
+            ulong indexStart=packet.SampleIndex;
+            if(changed)spliced=false;
+            if(spliced){
+                if(indexStart>=wireAnchor){
+                    ulong offset=indexStart-wireAnchor;
+                    if(offset>ulong.MaxValue-ringAnchor || ringAnchor+offset>ulong.MaxValue-packet.Frames)return;
+                    indexStart=ringAnchor+offset;
+                }else{
+                    ulong back=wireAnchor-indexStart;
+                    if(back>ringAnchor)return;
+                    indexStart=ringAnchor-back;
+                }
+            }
             if (changed)
             {
                 sourceFormat = packet.Format; filter = SincFilter.ForRates(sourceFormat.SampleRate, OutputSampleRate,Quality);
@@ -122,7 +219,7 @@ public sealed class AudioBuffer
                 arrival.Reset();sourceClock.Reset();currentBurstFrames=0;
                 targetFrames = sourceFormat.SampleRate / 250;
                 if (initialized) { FormatChanges++; Resyncs++; } else Initializations++;
-                Reset(packet.SampleIndex);
+                Reset(indexStart);
             }
             timeline = packet.TimelineId;
             if (lastPacket != 0 && !changed)
@@ -133,23 +230,29 @@ public sealed class AudioBuffer
             }
             else currentBurstFrames = packet.Frames;
             MaximumArrivalBurstFrames = Math.Max(MaximumArrivalBurstFrames, currentBurstFrames);
-            arrival.Observe(packet.SampleIndex,packet.Frames,now,clock,sourceFormat.SampleRate);
-            sourceClock.Observe(packet.SampleIndex,now,clock,sourceFormat.SampleRate);
+            arrival.Observe(indexStart,packet.Frames,now,clock,sourceFormat.SampleRate);
+            sourceClock.Observe(indexStart,now,clock,sourceFormat.SampleRate);
             if (firstPacketTimestamp == 0) firstPacketTimestamp = now;
-            if (!initialized) { Reset(packet.SampleIndex); Initializations++; }
+            if (!initialized) { Reset(indexStart); Initializations++; }
             // Arrival timing alone cannot invalidate a known sample-index timeline.
             // Delayed/reordered bursts may still fit the configured buffer and repair it.
             else if (!changed && (packet.Flags & 1) != 0)
-            { Reset(packet.SampleIndex); Resyncs++; }
+            { Reset(indexStart); Resyncs++; }
             lastPacket = now;
-            ulong end = packet.SampleIndex + packet.Frames, cursor = origin + (ulong)position;
+            ulong end = indexStart + packet.Frames, cursor = origin + (ulong)position;
+            if(end>maxEnd){
+                if(lastFrontierAt!=0)frontierGapMs=Math.Max(frontierGapMs,clock.GetElapsedTime(lastFrontierAt,now).TotalMilliseconds);
+                lastFrontierAt=now;
+            }
             if (end <= cursor) { Late++;LateSourceFrames+=packet.Frames; return; }
             if (packet.Frames > MaximumFrames) { Overflows++; return; }
+            // A stale burst or an index jump must never enlarge the limit.
+            // On overflow retain the newest samples, fade and count the loss.
             if (end - cursor > (ulong)MaximumFrames)
             {
                 if (!overflowSinceLastRead) { Overflows++; Resyncs++; }
                 overflowSinceLastRead = true;
-                if (packet.SampleIndex > maxEnd && packet.SampleIndex - maxEnd > (ulong)MaximumFrames) Reset(packet.SampleIndex);
+                if (indexStart > maxEnd && indexStart - maxEnd > (ulong)MaximumFrames) Reset(indexStart);
                 else
                 {
                     ulong nextOrigin = end - (ulong)MaximumFrames;
@@ -162,11 +265,15 @@ public sealed class AudioBuffer
             bool partiallyLate=false;
             for (int frame = 0; frame < packet.Frames; frame++)
             {
-                ulong index = packet.SampleIndex + (ulong)frame;
+                ulong index = indexStart + (ulong)frame;
                 if (index < cursor) { LateSourceFrames++;partiallyLate=true; continue; }
-                int slot = (int)(index % Capacity), offset = frame * sourceFormat.BytesPerFrame;
+                int slot = (int)(index & ringMask), offset = frame * sourceFormat.BytesPerFrame;
                 float left = PcmCodec.ReadFloat(packet.Pcm.AsSpan(offset), sourceFormat.Bits);
                 float right = PcmCodec.ReadFloat(packet.Pcm.AsSpan(offset + sourceFormat.BytesPerSample), sourceFormat.Bits);
+                if(spliced && index>=ringAnchor && index-ringAnchor<(ulong)spliceFade){
+                    float mix=(index-ringAnchor+1)/(float)spliceFade;
+                    left=spliceLeft+(left-spliceLeft)*mix;right=spliceRight+(right-spliceRight)*mix;
+                }
                 if (Has(index) && !concealed[slot])
                 {
                     if (samples[slot * 2] != left || samples[slot * 2 + 1] != right) ConflictingOverlapFrames++;
@@ -185,14 +292,17 @@ public sealed class AudioBuffer
 
     void Reset(ulong start)
     {
+        lastFrontierAt=0;frontierGapMs=0;reserveSlewPpm=0;
+        if(automaticCap is int goal)MaximumBufferMs=goal;
+        movingReserve=false;
         LevelMeter.Reset(++meterGeneration,sourceFormat.SampleRate,sourceFormat.Bits);
         Array.Clear(valid); Array.Clear(concealed); origin = maxEnd = segmentStart = start; position = 0;
         initialized = true; playing = false; ppm = 0;driftReferenceFrames=0; drift.Reset(); clockAssist.Reset(); BeginTransition();
     }
     void BeginTransition()
     { tailLeft = lastLeft; tailRight = lastRight; tailRemaining = FadeFrames; fadeInRemaining = FadeFrames; }
-    bool Has(ulong index) => valid[(int)(index % Capacity)] && tags[(int)(index % Capacity)] == index;
-    double Source(ulong index, int channel) => Has(index) ? samples[(int)(index % Capacity) * 2 + channel] : 0;
+    bool Has(ulong index) => valid[(int)(index & ringMask)] && tags[(int)(index & ringMask)] == index;
+    double Source(ulong index, int channel) => Has(index) ? samples[(int)(index & ringMask) * 2 + channel] : 0;
 
     // Conceal at playback deadline, not packet arrival, so timely reordering can repair holes.
     // Short gaps interpolate adjacent samples; longer gaps fade to/from silence over 1 ms.
@@ -219,7 +329,7 @@ public sealed class AudioBuffer
                     double fadeOut = Math.Max(0, 1 - (n + 1d) / ramp), fadeIn = Math.Max(0, 1 - (length - n) / (double)ramp);
                     left = left0 * fadeOut + left1 * fadeIn; right = right0 * fadeOut + right1 * fadeIn;
                 }
-                ulong index = first + (ulong)n; int slot = (int)(index % Capacity);
+                ulong index = first + (ulong)n; int slot = (int)(index & ringMask);
                 valid[slot] = concealed[slot] = true; tags[slot] = index;
                 samples[slot * 2] = (float)left; samples[slot * 2 + 1] = (float)right;
             }
@@ -250,6 +360,7 @@ public sealed class AudioBuffer
             Array.Clear(buffer, offset, count); OutputCallbacks++; CurrentReadFrames = count / 2;
             OutputFramesRequested += CurrentReadFrames; LargestReadFrames = Math.Max(LargestReadFrames, CurrentReadFrames);
             int demand = (int)Math.Ceiling(CurrentReadFrames * NominalStep);
+            if(initialized)FollowAutomaticReserve(maxEnd-origin-position,demand);
             OutputDemandTooLarge = demand + filter.LookAhead > MaximumFrames;
             if (OutputDemandTooLarge) { OversizedReadCallbacks++; clockAssist.Invalidate("output_demand_too_large"); if (playing) { playing = false; BeginTransition(); } Silence(buffer, offset); return count; }
             double schedulingFrames = Math.Max(arrival.JitterMs,arrival.BurstMs)*FramesPerMs;
@@ -264,7 +375,11 @@ public sealed class AudioBuffer
             int minimum=demand+filter.LookAhead+(int)Math.Ceiling(FramesPerMs);
             int reserve=(int)Math.Ceiling(Math.Max(FramesPerMs,Math.Min(demand,schedulingFrames)));
             int prefillCeiling=Math.Clamp(MaximumFrames-reserve,Math.Min(minimum,MaximumFrames),MaximumFrames);
-            targetFrames = Math.Min(prefillCeiling, requiredPrefill);
+            // Auto mode has already budgeted recent jitter. The lifetime
+            // arrival/burst estimate is diagnostic and must not re-add it.
+            targetFrames = Math.Min(prefillCeiling, automaticCap is int goal
+                ? Math.Max(minimum,(int)Math.Ceiling(ConservativePrefill(goal)*FramesPerMs))
+                : requiredPrefill);
             if (OutputCallbacks == 1 && CurrentReadFrames > OutputSampleRate / 100) { Silence(buffer, offset); return count; }
             // Packet age is diagnostic, not a playback deadline. An explicit
             // 80 ms buffer must remain usable during a 50-60 ms delivery gap.
@@ -291,12 +406,19 @@ public sealed class AudioBuffer
                     position+=trim;level-=trim;PrefillTrimmedSourceFrames+=trim;
                 }
                 playing = true; fadeInRemaining = FadeFrames;driftReferenceFrames=level;
+                if(automaticCap.HasValue)movingReserve=true;
             }
             // A changing prefill recommendation is not a new oscillator error. Apply it at the next real rebuffer.
             double sincePacket=lastPacket==0?double.PositiveInfinity:clock.GetElapsedTime(lastPacket,clock.GetTimestamp()).TotalMilliseconds;
-            if(sincePacket<3)ppm = clockAssist.Update(level - driftReferenceFrames, CurrentReadFrames, sourceFormat.SampleRate, OutputSampleRate,
+            // Batches may arrive at a fixed phase several ms before WASAPI reads.
+            // A new source frontier in this callback period is a fresh level
+            // observation too. After an entire callback without new data,
+            // hold the previous rate through a delivery pause.
+            bool advancedThisPeriod = maxEnd != lastDriftFrontier && sincePacket <= CurrentReadFrames * 1000d / OutputSampleRate;
+            lastDriftFrontier = maxEnd;
+            if(sincePacket<3 || advancedThisPeriod)ppm = clockAssist.Update(level - driftReferenceFrames, CurrentReadFrames, sourceFormat.SampleRate, OutputSampleRate,
                 !overflowSinceLastRead);
-            double step = NominalStep * (1 + ppm / 1_000_000);
+            double step = NominalStep * (1 + (ppm+reserveSlewPpm) / 1_000_000);
             if (level < Math.Ceiling(CurrentReadFrames * step) + filter.LookAhead)
             {
                 clockAssist.Invalidate("rebuffer");
@@ -318,7 +440,7 @@ public sealed class AudioBuffer
                 int relative=n-filter.History;
                 ulong si=relative<0&&firstIndex<(ulong)-relative?segmentStart:relative<0?firstIndex-(ulong)-relative:firstIndex+(ulong)relative;
                 if(si<segmentStart&&!Has(si))si=segmentStart;
-                int slot=(int)(si%Capacity);bool exists=Has(si);
+                int slot=(int)(si& ringMask);bool exists=Has(si);
                 workLeft[n]=exists?samples[slot*2]:0;workRight[n]=exists?samples[slot*2+1]:0;
                 workIncomplete[n+1]=workIncomplete[n]+(!exists||concealed[slot]?1:0);
             }
@@ -331,14 +453,17 @@ public sealed class AudioBuffer
                 filter.Convolve(workLeft.AsSpan(workAt,filter.Taps),workRight.AsSpan(workAt,filter.Taps),fraction,out double left,out double right);
                 bool incomplete=workIncomplete[workAt+filter.Taps]!=workIncomplete[workAt];
                 if (incomplete) InterpolationIncompleteFrames++;
-                if (concealed[(int)(index % Capacity)]) { MissingFrames++; ConcealedOutputFrames++; }
+                if (concealed[(int)(index & ringMask)]) { MissingFrames++; ConcealedOutputFrames++; }
                 double fade = fadeInRemaining > 0 ? 1 - --fadeInRemaining / (double)FadeFrames : 1;
                 left *= gainCurrent * fade; right *= gainCurrent * fade;
                 if (tailRemaining > 0) { double tail = --tailRemaining / (double)FadeFrames; left += tailLeft * tail; right += tailRight * tail; BoundaryFadeFrames++; }
                 Emit(buffer, offset + frame * 2, left, right); position += step;
             }
             ulong committedEnd=origin+(ulong)position;
-            for(ulong si=firstIndex;si<committedEnd;si++){CommittedSourceFrames++;if(!Has(si)||concealed[(int)(si%Capacity)])PermanentGapSourceFrames++;}
+            for(ulong si=firstIndex;si<committedEnd;si++){CommittedSourceFrames++;if(!Has(si)||concealed[(int)(si& ringMask)])PermanentGapSourceFrames++;}
+            // Moving the waterline is intentional. Keep it out of the oscillator
+            // feedback error so the drift controller does not undo the slew.
+            driftReferenceFrames-=NominalStep*CurrentReadFrames*reserveSlewPpm/1_000_000;
             RenderedFrames += CurrentReadFrames; overflowSinceLastRead = false; return count;
         }
     }

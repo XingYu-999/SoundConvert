@@ -26,7 +26,7 @@ public sealed class AudioFec
         }
         else
         {
-            if(!validated)_=AudioCodec.Parse(raw,descriptor);epoch=Wire.Read32(raw,12);first=Wire.Read32(raw,16)&~3u;
+            if(!validated)_=AudioCodec.Parse(raw.AsSpan(),descriptor,deferSbc:true);epoch=Wire.Read32(raw,12);first=Wire.Read32(raw,16)&~3u;
             if(Wire.Read16(raw,6)!=0)return null;
         }
         long now=System.Diagnostics.Stopwatch.GetTimestamp();
@@ -42,7 +42,7 @@ public sealed class AudioFec
         byte[] repair=group.Parity.AsSpan(40).ToArray();
         for(int i=0;i<4;i++)if(group.Data[i] is byte[] data){if(data.Length>repair.Length||data.Length!=Wire.Read16(group.Parity,28+i*2))throw new InvalidDataException("FEC length disagrees with source packet");for(int n=0;n<data.Length;n++)repair[n]^=data[n];}
         int length=Wire.Read16(group.Parity,28+missing*2);Array.Resize(ref repair,length);
-        _=AudioCodec.Parse(repair,descriptor);
+        _=AudioCodec.Parse(repair.AsSpan(),descriptor,deferSbc:true);
         if(Wire.Read32(repair,16)!=unchecked(first+(uint)missing)||Wire.Read32(repair,12)!=epoch)throw new InvalidDataException("Invalid reconstructed FEC identity");
         group.Data[missing]=repair;Repairs++;return repair;
     }

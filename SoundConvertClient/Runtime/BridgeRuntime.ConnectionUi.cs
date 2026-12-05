@@ -10,7 +10,7 @@ public sealed partial class BridgeRuntime
     string appliedOutputSettings = "";
     public Func<ManualConnectViewModel, Task>? RequestManualConnectDialog { get; set; }
     public bool HasPendingNetworkTransaction { get { EnsureConnectionUiTracking(); return !string.IsNullOrEmpty(PendingTransaction); } }
-    string OutputSettingsKey => $"{MaximumBufferMs}|{TransportCodec}|{NetworkFecEnabled}|{ResamplingQuality}|{ClockModeIndex}";
+    string OutputSettingsKey => $"{TransportCodec}|{(SbcSelected?SbcBitpool:0)}|{NetworkFecEnabled}|{ResamplingQuality}|{ClockModeIndex}";
     public string OutputSettingsStatus
     {
         get
@@ -32,7 +32,7 @@ public sealed partial class BridgeRuntime
                 if (IsMonitoring && !lastUiMonitoring) appliedOutputSettings = OutputSettingsKey;
                 lastUiMonitoring = IsMonitoring; Changed(nameof(OutputSettingsStatus));
             }
-            if (e.PropertyName is nameof(MaximumBufferMs) or nameof(TransportCodec) or nameof(NetworkFecEnabled) or nameof(ResamplingQuality)) Changed(nameof(OutputSettingsStatus));
+            if (e.PropertyName is nameof(MaximumBufferMs) or nameof(TimedSendActive) or nameof(TransportCodec) or nameof(SbcBitpool) or nameof(NetworkFecEnabled) or nameof(ResamplingQuality)) Changed(nameof(OutputSettingsStatus));
         };
     }
     public ICommand ManualConnectCommand => SyncCommand(nameof(ManualConnectCommand), _ =>
@@ -59,7 +59,7 @@ public sealed partial class BridgeRuntime
         if (parameter is not DeviceRow row || SelectedSearchAdapter is not { } adapter) return;
         Device target = row.Device; string adapterKey = EngineProtocol.AdapterKey(adapter);
         _ = ConnectRowUiAsync(target, adapterKey, row.DiscoveryGeneration);
-    }, () => !IsConnected && !IsConnecting && !IsBusy && SelectedSearchAdapter is { IsUp: true, HasIpv4: true });
+    }, () => !IsConnected && !IsConnecting && !IsBusy && SelectedSearchAdapter is { CanSearch: true });
     async Task ConnectRowUiAsync(Device target, string adapterKey, long generation)
     {
         try { await ExecuteOperationAsync(async () => { ValidateDiscoveredTarget(target.DeviceId, target.LocalAddress, generation, adapterKey); await ConnectTargetAsync(target.Address, target.ControlPort, adapterKey, target.DeviceId); }, $"正在连接 {ConnectionFeedback.Target(target.Model, target.DeviceId)}…"); }

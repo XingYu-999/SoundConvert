@@ -50,6 +50,15 @@ public static class Cli
             string host = Value("--host") ?? throw new ArgumentException("--host required");
             if (commandIsAcceptance(args)) { await Acceptance.RunAsync(host, int.Parse(Value("--port") ?? "49161"), Print); return 0; }
             await using var c = new ControlSession(); await c.ConnectAsync(host, int.Parse(Value("--port") ?? "49161"));
+            if(args[0]!="firmware"){
+                var identity=await c.RequestAsync("GET_INFO");
+                string model=identity.TryGetProperty("model",out var m)?m.ToString():"";
+                string version=identity.TryGetProperty("firmware_version",out var v)||identity.TryGetProperty("firmware",out v)?v.ToString():"";
+                if(BundledFirmware.Classify(model,version)!=FirmwareCompatibility.Current && args[0] is "connect" or "info"){
+                    Print(new{ok=true,firmware_maintenance_only=true,model,version,required=BundledFirmware.ReleaseFor(model)});return 0;
+                }
+                BundledFirmware.RequireCompatible(model,version);
+            }
             Print(new { ok = true, stage = "connected", device_id = c.DeviceId, boot_id = c.Boot.ToString() });
             string command = args[0]; if (command is "connect" or "info") { Print(new { ok = true, op = "GET_INFO", data = await c.RequestAsync("GET_INFO") }); Print(new { ok = true, op = "GET_CAPABILITIES", data = await c.RequestAsync("GET_CAPABILITIES") }); }
             else if (command is "start" or "stop") { var info = await c.RequestAsync("GET_INFO"); string revision = info.GetProperty("usb_emulation").GetProperty("revision").GetString()!; Print(new { ok = true, op = command, data = await c.RequestAsync(command == "start" ? "USB_EMULATION_START" : "USB_EMULATION_STOP", new { expected_emulation_revision = revision }) }); }

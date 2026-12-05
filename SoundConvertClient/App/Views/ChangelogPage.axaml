@@ -1,11 +1,56 @@
 <UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:vm="using:SoundConvertClient" x:Class="SoundConvertClient.Views.ChangelogPage" x:DataType="vm:IBridgeView">
   <StackPanel Spacing="14">
     <TextBlock Classes="title" Text="更新日志"/>
-    <TextBlock Classes="caption" Text="当前版本的主要功能与使用说明。" TextWrapping="Wrap"/>
     <Border Classes="card" Padding="24">
       <StackPanel Spacing="12">
         <StackPanel Orientation="Horizontal" Spacing="8">
           <TextBlock Classes="section" Text="{Binding AppVersion}"/>
+          <TextBlock Classes="section" Text="· 2026-12-05"/>
+        </StackPanel>
+        <TextBlock Text="默认跟随 Windows 输出，管理连接成功后自动开始 USB 模拟和播放。自动缓冲按近期抖动回落，有线 40–80 ms，无线 64–128 ms。发送间隔显示开发板确认的值。无需更新板卡固件。" TextWrapping="Wrap"/>
+      </StackPanel>
+    </Border>
+    <Border Classes="card" Padding="24">
+      <StackPanel Spacing="12">
+        <TextBlock Classes="section" Text="V0.14.3 · 2026-11-26"/>
+        <TextBlock Text="USB 烧写页会从安装目录的 Firmware 文件夹选择对应板型的最新 UF2，并显示完整路径。有线板 V0.14.1 新增 1–12 ms 定时发送；无线板配套 V0.14.0。也可手动选择其他文件。" TextWrapping="Wrap"/>
+      </StackPanel>
+    </Border>
+    <Border Classes="card" Padding="24">
+      <StackPanel Spacing="12">
+        <TextBlock Classes="section" Text="V0.14.2 · 2026-11-26"/>
+        <TextBlock Text="自动调节缓冲时连续播放，按编码和链路抖动设置余量。新增默认开启的持续缺帧自动降码率开关。无线 PCM 和 IMA 可在等待补发时先接收后续采样。配套固件为 V0.14.0。" TextWrapping="Wrap"/>
+      </StackPanel>
+    </Border>
+    <Border Classes="card" Padding="24">
+      <StackPanel Spacing="12">
+        <TextBlock Classes="section" Text="V0.14.0 · 2026-11-26"/>
+        <TextBlock Text="缓冲上限和定时发送间隔支持滑条与自动调整。无线 PCM、IMA ADPCM、SBC 均可使用定时发送。版本不匹配的板卡进入固件维护，可选择软件内置固件升级、重装或签名回退。" TextWrapping="Wrap"/>
+      </StackPanel>
+    </Border>
+    <Border Classes="card" Padding="24">
+      <StackPanel Spacing="12">
+        <TextBlock Classes="section" Text="V0.13.6 · 2026-11-26"/>
+        <TextBlock Text="播放页的高级稳定性设置新增无线 PCM 定时发送，每 2 ms 发送已经采集的声音，可随时切回原有传输方式。" TextWrapping="Wrap"/>
+        <TextBlock Text="无线播放支持将多个音频包合并发送，减少 Wi-Fi 发包次数。无线板可暂存短时阻塞期间的 USB 音频。首次选择监听输出时优先使用耳机。" TextWrapping="Wrap"/>
+        <TextBlock Text="无线板可按序号补发近期丢失的音频包。播放缓冲上限可调至 500 ms，供无线抖动较大时使用。" TextWrapping="Wrap"/>
+      </StackPanel>
+    </Border>
+    <Border Classes="card" Padding="24">
+      <StackPanel Spacing="12">
+        <StackPanel Orientation="Horizontal" Spacing="8">
+          <TextBlock Classes="section" Text="V0.13.0"/>
+          <TextBlock Classes="section" Text="· 2026-11-25"/>
+        </StackPanel>
+        <TextBlock Text="新增 RP2350B-Plus-W 无线板支持。首次配网可通过 USB 搜索并试连 Wi-Fi，确认后保存。也可用已配对的 Windows 蓝牙连接开发板，查看状态、更换网络或设置自动跟随电脑 Wi-Fi。音频通过 Wi-Fi 传输。" TextWrapping="Wrap"/>
+        <TextBlock Text="播放页新增 SBC 有损编码。有线板和无线板使用支持 SBC 的固件时，可调节 bitpool，在音质与网络带宽之间取舍。" TextWrapping="Wrap"/>
+        <TextBlock Text="固件烧写窗口支持无线板 UF2，会校验配套清单中的板型、容量和 SHA256，并按板型保护配置区。开始写入前需确认实物板型。" TextWrapping="Wrap"/>
+      </StackPanel>
+    </Border>
+    <Border Classes="card" Padding="24">
+      <StackPanel Spacing="12">
+        <StackPanel Orientation="Horizontal" Spacing="8">
+          <TextBlock Classes="section" Text="V0.12.12"/>
           <TextBlock Classes="section" Text="· 2026-10-22"/>
         </StackPanel>
         <TextBlock Text="通过局域网连接 W5500-EVB-Pico2，将 USB 主机的声音转发到电脑播放，并将电脑麦克风或其他输入源的声音传回 USB 主机。" TextWrapping="Wrap"/>

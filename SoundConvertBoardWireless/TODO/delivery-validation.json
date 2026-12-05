@@ -1,0 +1,214 @@
+{
+  "checked_at_utc": "2026-10-24T15:39:37.472242+00:00",
+  "scope": "Document links and archived files only; no firmware build or hardware validation.",
+  "passed": 34,
+  "failed": 0,
+  "checks": [
+    {
+      "name": "source:waveshare-wiki.html",
+      "status": "PASS",
+      "detail": {
+        "bytes": 86477
+      }
+    },
+    {
+      "name": "source:RP2350B-Plus-W.pdf",
+      "status": "PASS",
+      "detail": {
+        "bytes": 69628,
+        "pages": 1
+      }
+    },
+    {
+      "name": "source:RP2350B-Plus-W.zip",
+      "status": "PASS",
+      "detail": {
+        "bytes": 1365896,
+        "entries": 46
+      }
+    },
+    {
+      "name": "source:rp2350-datasheet.pdf",
+      "status": "PASS",
+      "detail": {
+        "bytes": 11094994,
+        "pages": 1371
+      }
+    },
+    {
+      "name": "source:hardware-design-with-rp2350.pdf",
+      "status": "PASS",
+      "detail": {
+        "bytes": 8543080,
+        "pages": 25
+      }
+    },
+    {
+      "name": "source:pico-c-sdk.pdf",
+      "status": "PASS",
+      "detail": {
+        "bytes": 6297830,
+        "pages": 828
+      }
+    },
+    {
+      "name": "source:radio-module-2-datasheet.pdf",
+      "status": "PASS",
+      "detail": {
+        "bytes": 3450139,
+        "pages": 17
+      }
+    },
+    {
+      "name": "derived:example-source/C/01-LED/CMakeLists.txt",
+      "status": "PASS",
+      "detail": "SHA256 verified"
+    },
+    {
+      "name": "derived:example-source/C/01-LED/picow_blink.c",
+      "status": "PASS",
+      "detail": "SHA256 verified"
+    },
+    {
+      "name": "derived:example-source/C/01-LED/picow_blink_fast_clock.c",
+      "status": "PASS",
+      "detail": "SHA256 verified"
+    },
+    {
+      "name": "derived:example-source/C/01-LED/picow_blink_slow_clock.c",
+      "status": "PASS",
+      "detail": "SHA256 verified"
+    },
+    {
+      "name": "derived:example-source/C/02-WIFI/CMakeLists.txt",
+      "status": "PASS",
+      "detail": "SHA256 verified"
+    },
+    {
+      "name": "derived:example-source/C/02-WIFI/lwipopts.h",
+      "status": "PASS",
+      "detail": "SHA256 verified"
+    },
+    {
+      "name": "derived:example-source/C/02-WIFI/picow_wifi_scan.c",
+      "status": "PASS",
+      "detail": "SHA256 verified"
+    },
+    {
+      "name": "derived:example-source/C/03-BLE/btstack_config.h",
+      "status": "PASS",
+      "detail": "SHA256 verified"
+    },
+    {
+      "name": "derived:example-source/C/03-BLE/client.c",
+      "status": "PASS",
+      "detail": "SHA256 verified"
+    },
+    {
+      "name": "derived:example-source/C/03-BLE/CMakeLists.txt",
+      "status": "PASS",
+      "detail": "SHA256 verified"
+    },
+    {
+      "name": "derived:example-source/C/03-BLE/lwipopts.h",
+      "status": "PASS",
+      "detail": "SHA256 verified"
+    },
+    {
+      "name": "derived:example-source/C/03-BLE/server.c",
+      "status": "PASS",
+      "detail": "SHA256 verified"
+    },
+    {
+      "name": "derived:example-source/C/03-BLE/server_common.c",
+      "status": "PASS",
+      "detail": "SHA256 verified"
+    },
+    {
+      "name": "derived:example-source/C/03-BLE/server_common.h",
+      "status": "PASS",
+      "detail": "SHA256 verified"
+    },
+    {
+      "name": "derived:example-source/C/03-BLE/server_with_wifi.c",
+      "status": "PASS",
+      "detail": "SHA256 verified"
+    },
+    {
+      "name": "derived:example-source/C/boards/waveshare_rp2350b_plus_w.h",
+      "status": "PASS",
+      "detail": "SHA256 verified"
+    },
+    {
+      "name": "derived:schematic-extracted.txt",
+      "status": "PASS",
+      "detail": "SHA256 verified"
+    },
+    {
+      "name": "derived:rm2-extracted.txt",
+      "status": "PASS",
+      "detail": "SHA256 verified"
+    },
+    {
+      "name": "derived:schematic-preview.png",
+      "status": "PASS",
+      "detail": "SHA256 verified"
+    },
+    {
+      "name": "markdown:01-硬件与当前工程基线.md",
+      "status": "PASS",
+      "detail": {
+        "local_links": 10
+      }
+    },
+    {
+      "name": "markdown:02-固件架构与无线音频.md",
+      "status": "PASS",
+      "detail": {
+        "local_links": 3
+      }
+    },
+    {
+      "name": "markdown:03-Type-C配网与持久化.md",
+      "status": "PASS",
+      "detail": {
+        "local_links": 3
+      }
+    },
+    {
+      "name": "markdown:04-实施计划与自动化验证.md",
+      "status": "PASS",
+      "detail": {
+        "local_links": 3
+      }
+    },
+    {
+      "name": "markdown:05-资料与交付验证.md",
+      "status": "PASS",
+      "detail": {
+        "local_links": 15
+      }
+    },
+    {
+      "name": "markdown:06-当前实现与验收边界.md",
+      "status": "PASS",
+      "detail": {
+        "local_links": 2
+      }
+    },
+    {
+      "name": "markdown:README.md",
+      "status": "PASS",
+      "detail": {
+        "local_links": 8
+      }
+    },
+    {
+      "name": "markdown:README.md",
+      "status": "PASS",
+      "detail": {
+        "local_links": 14
+      }
+    }
+  ]
+}

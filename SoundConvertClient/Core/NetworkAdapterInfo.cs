@@ -7,9 +7,12 @@ namespace UsbAudioBridge;
 public sealed record NetworkAdapterInfo(string Id, string Name, string Description, string Address,
     string Mask, bool IsUp, bool SupportsBroadcast)
 {
+    public const string BluetoothId="bluetooth-rfcomm";
+    public bool IsBluetooth=>Id==BluetoothId;
+    public bool CanSearch=>IsUp && (IsBluetooth || HasIpv4);
     public bool HasIpv4 => IPAddress.TryParse(Address, out var ip) && ip.AddressFamily == AddressFamily.InterNetwork && !ip.Equals(IPAddress.Any);
     public string Status => IsUp ? "已连接" : "未连接";
-    public string Label => $"{Name} · {(HasIpv4 ? Address : "无 IPv4 地址")} · {Status}";
+    public string Label => IsBluetooth ? $"蓝牙 · RFCOMM · {(IsUp?"可用":"无可用适配器")}" : $"{Name} · {(HasIpv4 ? Address : "无 IPv4 地址")} · {Status}";
 
     public static IReadOnlyList<NetworkAdapterInfo> GetAll() => NetworkInterface.GetAllNetworkInterfaces()
         .Where(n => n.NetworkInterfaceType != NetworkInterfaceType.Loopback && n.Supports(NetworkInterfaceComponent.IPv4))

@@ -52,7 +52,9 @@ public sealed class WindowsBootselDrives : IBootselDriveAccess
         {
             if (!line.StartsWith("Board-ID:", StringComparison.OrdinalIgnoreCase)) continue;
             string value = line[9..].Trim();
-            if (value.Equals("RP2350", StringComparison.OrdinalIgnoreCase) || value.StartsWith("RP2350-", StringComparison.OrdinalIgnoreCase))
+            const string vendor = "RaspberryPi-";
+            string chip = value.StartsWith(vendor, StringComparison.OrdinalIgnoreCase) ? value[vendor.Length..] : value;
+            if (chip.Equals("RP2350", StringComparison.OrdinalIgnoreCase) || chip.StartsWith("RP2350-", StringComparison.OrdinalIgnoreCase))
             { boardId = value; return true; }
         }
         return false;

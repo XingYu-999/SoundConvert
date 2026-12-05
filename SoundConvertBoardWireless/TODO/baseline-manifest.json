@@ -1,0 +1,47 @@
+{
+  "date": "2026-10-24",
+  "head": "c62957a32c1cdb563a72525cbd90350167017f78",
+  "note": "Dirty worktree: use per-file hashes; no firmware modification in this delivery.",
+  "files": [
+    {
+      "file": "VERSION",
+      "sha256": "4355f8a0f961b9126b2e20fc1c769651740d0aad634c857888a6e5dce1fc10fe"
+    },
+    {
+      "file": "SoundConvertBoard/SoundConvertBoard.c",
+      "sha256": "11b6db642390d3ea100cd807e937601605b85fba7a329a59f90e504cdf90c2fa"
+    },
+    {
+      "file": "SoundConvertBoard/CMakeLists.txt",
+      "sha256": "1d9e7626a858d882faff5b42e17d1b509a09449bb28fb5543a79f528c4283a8b"
+    },
+    {
+      "file": "SoundConvertBoard/uab_network.c",
+      "sha256": "e33a4c3a470a31c1ed835ab2291b29d6e675c4ce4fc094bad9a784207c1a6bdc"
+    },
+    {
+      "file": "SoundConvertBoard/uab_config_store.c",
+      "sha256": "1e3bb994dc54b4ad76e98db8ac2b8b2abed805ae6f421b85e8eed6e3947acc37"
+    },
+    {
+      "file": "SoundConvertBoard/usb/tusb_config.h",
+      "sha256": "864c955e21937c8f53d456b302aacb433971d59e28856953eb182dd9f230c995"
+    },
+    {
+      "file": "SoundConvertBoard/usb/usb_descriptors.c",
+      "sha256": "2eeec253d0a41728c08e4e7cca2cb0e3dd303982821f47018cf59cb971b29ebf"
+    },
+    {
+      "file": "SoundConvertBoard/vendor/DEPENDENCIES.md",
+      "sha256": "c3026447dcc2f4f58df4a30caaf4d5ebb2da9d6e1794096700fb5bfa5d668baa"
+    },
+    {
+      "file": "SoundConvertBoardWireless/CMakeLists.txt",
+      "sha256": "1d9e7626a858d882faff5b42e17d1b509a09449bb28fb5543a79f528c4283a8b"
+    },
+    {
+      "file": "SoundConvertBoardWireless/uab_network.c",
+      "sha256": "e33a4c3a470a31c1ed835ab2291b29d6e675c4ce4fc094bad9a784207c1a6bdc"
+    }
+  ]
+}

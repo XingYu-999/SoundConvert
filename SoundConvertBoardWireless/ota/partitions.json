@@ -1,0 +1,19 @@
+{
+  "version": [1, 0],
+  "unpartitioned": {
+    "families": ["absolute"],
+    "permissions": {"secure": "rw", "bootloader": "rw"}
+  },
+  "partitions": [
+    {
+      "name": "SoundConvert A", "start": "8K", "size": "1024K",
+      "families": ["rp2350-arm-s"],
+      "permissions": {"secure": "rw", "bootloader": "rw"}
+    },
+    {
+      "name": "SoundConvert B", "start": "1032K", "size": "1024K", "link": ["a", 0],
+      "families": ["rp2350-arm-s"],
+      "permissions": {"secure": "rw", "bootloader": "rw"}
+    }
+  ]
+}

@@ -26,11 +26,17 @@ public sealed partial class BridgeRuntime
     public string RuntimeVersion=>$"独立音频后台 · .NET {Environment.Version}";
     public bool HasRemembered=>RememberedBoards.Count>0;
     public string RememberedSummary=>HasRemembered?$"已记住 {RememberedBoards.Count} 块虚拟声卡，选择后即可直接连接。":"连接成功后，虚拟声卡会保留在这里。";
-    public string DiscoverySummary=>Devices.Count==0?"尚未发现虚拟声卡。请选择正确网卡后搜索。":$"通过 {SelectedSearchAdapter?.Name} 发现 {Devices.Count} 条设备路径；选择设备后即可连接。";
-    public string HeaderStatus=>IsReconnecting?ReconnectStatus:IsConnected?$"{ConnectedName} · {(CanManage?"管理连接":"只读观察")}":IsBusy?Message:"未连接虚拟声卡";
+    public string DiscoverySummary => SelectedSearchAdapter switch
+    {
+        null => "请选择网卡或蓝牙，然后搜索设备。",
+        { IsBluetooth: true } when Devices.Count == 0 => "尚未发现蓝牙虚拟声卡。请确认开发板已开机并在电脑附近，然后搜索。",
+        _ when Devices.Count == 0 => "尚未发现虚拟声卡。请选择正确网卡后搜索。",
+        var adapter => $"通过 {adapter.Name} 发现 {Devices.Count} 条设备路径；选择设备后即可连接。"
+    };
+    public string HeaderStatus=>FirmwareMaintenanceOnly?"固件维护 · "+FirmwareVersion:IsReconnecting?ReconnectStatus:IsConnected?$"{ConnectedName} · {(CanManage?"管理连接":"只读观察")}":IsBusy?Message:"未连接虚拟声卡";
     public string OverviewHeading=>IsListening?"声音已接入这台电脑":IsConnected?CanManage?"虚拟声卡已连接，准备接入声音":"已建立只读观察连接":HasRemembered?"连接已记住的虚拟声卡，即可开始聆听":"先连接局域网中的虚拟声卡";
     public string OverviewHint=>IsConnected?PlaybackLabel:"快速搜索同一局域网中的虚拟声卡；连接成功后会播放连接提示，并自动开始监听。";
-    public bool CanConnect=>!IsBusy&&SelectedSearchAdapter is { IsUp:true, HasIpv4:true }&&!string.IsNullOrWhiteSpace(Address);
+    public bool CanConnect=>!IsBusy&&SelectedSearchAdapter is { CanSearch:true }&&!string.IsNullOrWhiteSpace(Address);
     public ObservableCollection<RememberedBoardRow> RememberedBoards{get;}=[];
     public Func<Task>? RequestExit{get;set;}
     public Action? RequestHide{get;set;}
@@ -44,7 +50,7 @@ public sealed partial class BridgeRuntime
     public ICommand DiscoverBroadcastCommand=>SyncCommand(nameof(DiscoverBroadcastCommand),_=>_=Execute(DiscoverBroadcast),()=>CanDiscoverBroadcast);
     public ICommand ConnectCommand=>AsyncCommand(nameof(ConnectCommand),Connect);
     public ICommand DisconnectCommand=>AsyncCommand(nameof(DisconnectCommand),Disconnect);
-    public ICommand QuickSearchCommand=>AsyncCommand(nameof(QuickSearchCommand),async()=>{Navigate("虚拟声卡连接");if(SelectedSearchAdapter is null){Log("请先选择搜索网卡，再点击搜索。");return;}await Discover();});
+    public ICommand QuickSearchCommand=>AsyncCommand(nameof(QuickSearchCommand),async()=>{Navigate("虚拟声卡连接");if(SelectedSearchAdapter is null){Log("请先选择网卡或蓝牙。");return;}await Discover();});
     public ICommand QuickConnectCommand=>AsyncCommand(nameof(QuickConnectCommand),async()=>{if(RememberedBoards.FirstOrDefault() is { } board)await ConnectRemembered(board);else Navigate("虚拟声卡连接");});
     public ICommand ConnectRememberedCommand=>SyncCommand(nameof(ConnectRememberedCommand),p=>{if(p is RememberedBoardRow row)_=Execute(()=>ConnectRemembered(row));},()=>!IsBusy&&!shuttingDown);
     public ICommand ForgetBoardCommand=>SyncCommand(nameof(ForgetBoardCommand),p=>{if(p is RememberedBoardRow row){RememberedBoards.Remove(row);PersistBoards();Log("已移除记住的虚拟声卡记录。");}});
@@ -91,6 +97,7 @@ public sealed partial class BridgeRuntime
     void PersistBoards(){LocalStore.SaveBoards(RememberedBoards.Select(x=>x.Board));RefreshShell();}
     async Task ConnectRemembered(RememberedBoardRow row,CancellationToken cancellation=default)
     {
+        if(row.Board.AdapterId is {} id)LoadSearchAdapters(id,row.Board.LocalAddress);
         SelectedDevice=null;Address=row.Board.Address;ControlPort=row.Board.ControlPort;rememberedDevice=row.Board.DeviceId;
         await ConnectCore(row.Board.DeviceId,cancellationToken:cancellation);
     }
