@@ -35,7 +35,7 @@
 #endif
 #define UsbFirmwareDir AddBackslash(MyPublishDir) + "Firmware\" + FirmwareVersion + "\"
 #define WiredFirmwareDir AddBackslash(MyPublishDir) + "Firmware\" + WiredVersion + "\"
-#if !FileExists(WiredFirmwareDir + "SoundConvertBoard.uf2") || !FileExists(WiredFirmwareDir + "SoundConvertBoard.uf2.manifest.json") || !FileExists(UsbFirmwareDir + "SoundConvertBoardWireless.uf2") || !FileExists(UsbFirmwareDir + "SoundConvertBoardWireless.uf2.manifest.json") || !FileExists(UsbFirmwareDir + "SoundConvertBoardWireless-partitions.uf2")
+#if !FileExists(WiredFirmwareDir + "SoundConvertBoard-partitions.uf2") || !FileExists(WiredFirmwareDir + "SoundConvertBoard.uf2") || !FileExists(WiredFirmwareDir + "SoundConvertBoard.uf2.manifest.json") || !FileExists(UsbFirmwareDir + "SoundConvertBoardWireless.uf2") || !FileExists(UsbFirmwareDir + "SoundConvertBoardWireless.uf2.manifest.json") || !FileExists(UsbFirmwareDir + "SoundConvertBoardWireless-partitions.uf2")
   #error "Publish the matching USB firmware files and wireless manifest before packaging."
 #endif
 #if !FileExists(MyPublishDir + "\SoundConvertClient.exe") || !FileExists(MyPublishDir + "\SoundConvertClient.dll") || !FileExists(MyPublishDir + "\Engine\SoundConvertEngine.exe") || !FileExists(MyPublishDir + "\Engine\SoundConvertEngine.dll")

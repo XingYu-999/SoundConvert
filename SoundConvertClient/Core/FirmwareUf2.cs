@@ -8,6 +8,7 @@ public sealed record FirmwareBoard(string Model, int FlashMiB, int ReservedKiB)
 {
     public static readonly FirmwareBoard Wired = new("W5500-EVB-Pico2", 2, 8);
     public static readonly FirmwareBoard Wireless = new("RP2350B-Plus-W", 16, 16);
+    public int OtaSlotBytes => this == Wired ? 1012 * 1024 : 1024 * 1024;
     public uint ApplicationEnd => FirmwareUf2.FlashStart + (uint)(FlashMiB * 1024 * 1024 - ReservedKiB * 1024);
 }
 
@@ -26,7 +27,8 @@ public sealed class FirmwareUf2
     public uint AddressEnd { get; }
     public string Sha256 { get; }
     public bool HasCompatibilityBlock { get; }
-    public bool IsWirelessPartitionTable { get; private init; }
+    public bool IsPartitionTable { get; private init; }
+    public bool HasBoardMarker { get; private init; }
     public FirmwareBoard Board { get; }
 
     FirmwareUf2(string fileName, byte[] bytes, int blocks, uint end, bool compatibility, FirmwareBoard board)
@@ -47,7 +49,7 @@ public sealed class FirmwareUf2
         await input.ReadExactlyAsync(data, cancellationToken);
         var image = ParseOwned(data, Path.GetFileName(path));
         string manifestPath = path + ".manifest.json";
-        if (!image.IsWirelessPartitionTable && (image.Board == FirmwareBoard.Wireless || File.Exists(manifestPath)))
+        if (!image.IsPartitionTable && (image.Board == FirmwareBoard.Wireless || File.Exists(manifestPath)))
             await image.CheckManifestAsync(manifestPath, cancellationToken);
         return image;
     }
@@ -86,11 +88,18 @@ public sealed class FirmwareUf2
 
     static FirmwareUf2 ParseOwned(byte[] data, string fileName)
     {
-        // The one known absolute-family bootstrap table is allowed by content only.
-        // All other absolute writes still go through the existing strict UF2 checks.
-        if (data.Length == 512 && Convert.ToHexString(SHA256.HashData(data)) ==
-            "3C59EE944260CF352B4C3952E041A3A511A7C9DB99AE2085B61693451561E97D")
-            return new(fileName, data, 1, FlashStart + 256, false, FirmwareBoard.Wireless) { IsWirelessPartitionTable = true };
+        // Only the exact picotool bootstrap tables may use absolute-family writes.
+        if (data.Length == 512)
+        {
+            var partitionBoard = Convert.ToHexString(SHA256.HashData(data)) switch
+            {
+                "3C59EE944260CF352B4C3952E041A3A511A7C9DB99AE2085B61693451561E97D" => FirmwareBoard.Wireless,
+                "9BEEC147621DD4AB9E4E3D5936244986BFE9853220DE2021ECFEE9B7C529BEEC" => FirmwareBoard.Wired,
+                _ => null
+            };
+            if (partitionBoard != null)
+                return new(fileName, data, 1, FlashStart + 256, false, partitionBoard) { IsPartitionTable = true };
+        }
         byte[] logicalPayload = new byte[data.Length / 2];
         var numbers = new HashSet<uint>(); var addresses = new HashSet<uint>();
         uint? expected = null; uint end = FlashStart; bool compatibility = false;
@@ -131,13 +140,16 @@ public sealed class FirmwareUf2
         int marker = payloadBytes.IndexOf("UAB_IMAGE:"u8);
         if (marker >= 0)
         {
-            if (!payloadBytes[marker..].StartsWith("UAB_IMAGE:RP2350B-Plus-W:16MiB:V1"u8))
+            if (payloadBytes[marker..].StartsWith("UAB_IMAGE:RP2350B-Plus-W:16MiB:V1"u8))
+                board = FirmwareBoard.Wireless;
+            else if (!payloadBytes[marker..].StartsWith("UAB_IMAGE:W5500-EVB-Pico2:2MiB:V1"u8))
                 throw new InvalidDataException("固件包含不支持的板型标记。");
-            board = FirmwareBoard.Wireless;
+            if (board == FirmwareBoard.Wired && payloadBytes.Length > board.OtaSlotBytes)
+                throw new InvalidDataException("镜像超出目标板卡的 A/B 应用分区。");
         }
         if (end > board.ApplicationEnd)
             throw new InvalidDataException($"镜像超出 {board.Model} 的应用区，末尾 {board.ReservedKiB} KiB 为保留区。");
-        return new(fileName, data, numbers.Count, end, compatibility, board);
+        return new(fileName, data, numbers.Count, end, compatibility, board) { HasBoardMarker = marker >= 0 };
     }
 
     internal async Task CopyToAsync(Stream destination, IProgress<int>? progress)

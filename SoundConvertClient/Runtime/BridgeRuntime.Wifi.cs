@@ -15,10 +15,30 @@ public sealed partial class BridgeRuntime
     public bool WirelessSupported{get=>wirelessSupported;private set=>Set(ref wirelessSupported,value);}
     public bool WifiAutoFollow{get=>wifiAutoFollow;private set=>Set(ref wifiAutoFollow,value);}
     public string WifiStatus{get=>wifiStatus;private set=>Set(ref wifiStatus,value);}
+    string bluetoothAudioAddress="";
+    string? bluetoothAudioDeviceId;
+    public bool BluetoothAudioAvailable=>bluetoothAudioAddress.Length!=0;
+    public bool BluetoothAudioEnabled
+    {
+        get=>BluetoothAudioAvailable && bluetoothAudioDeviceId==DeviceIdentity;
+        set{
+            if(value==BluetoothAudioEnabled)return;
+            if(!BluetoothAudioAvailable)throw new InvalidOperationException("请通过网卡连接支持蓝牙透传的无线板。");
+            bluetoothAudioDeviceId=value?DeviceIdentity:null;
+            Changed(nameof(BluetoothAudioEnabled));
+            if(!initializing)LocalStore.SaveSettings(CurrentSettings());
+        }
+    }
+    void SetBluetoothAudioAddress(string address)
+    {
+        bluetoothAudioAddress=address;
+        Changed(nameof(BluetoothAudioAvailable));Changed(nameof(BluetoothAudioEnabled));
+    }
     void RequireAudioTransport(){
         if(BluetoothPath)throw new InvalidOperationException("音频转发需要网卡连接，请通过开发板 IP 连接。");
     }
     void ResetWifiState(){
+        SetBluetoothAudioAddress("");
         WirelessSupported=WifiAutoFollow=false;PcWifiNeedsKey="";WifiStatus=lastPcNetwork=followHint="";nextWifiPoll=default;
     }
     async Task RefreshWifiAsync(bool follow)

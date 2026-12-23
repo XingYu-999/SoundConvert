@@ -83,14 +83,14 @@ public sealed partial class AudioReceiver
                 {
                     if(!capabilitiesChecked)
                     {
-                        var capabilities=await control.RequestAsync("GET_CAPABILITIES",ct:stop.Token).ConfigureAwait(false);
+                        var capabilities=await control.RequestAudioAsync("GET_CAPABILITIES",ct:stop.Token).ConfigureAwait(false);
                         capabilitiesChecked=true;
                         if(!capabilities.TryGetProperty("clock_observation_v1",out var supported)||supported.ValueKind!=JsonValueKind.True)
                         {clockState="Fallback";clockReason="firmware_clock_observation_v1_unavailable";return;}
                     }
                     try
                     {
-                        var enabled=await control.RequestAsync("SET_CLOCK_OBSERVATION",new{enabled=true,version=1,boot_id=identity.Boot.ToString(System.Globalization.CultureInfo.InvariantCulture),stream_id=identity.StreamId,epoch=identity.Epoch,session_token=identity.Token.ToString(System.Globalization.CultureInfo.InvariantCulture)},ct:stop.Token).ConfigureAwait(false);
+                        var enabled=await control.RequestAudioAsync("SET_CLOCK_OBSERVATION",new{enabled=true,version=1,boot_id=identity.Boot.ToString(System.Globalization.CultureInfo.InvariantCulture),stream_id=identity.StreamId,epoch=identity.Epoch,session_token=identity.Token.ToString(System.Globalization.CultureInfo.InvariantCulture)},ct:stop.Token).ConfigureAwait(false);
                         if(!enabled.TryGetProperty("enabled",out var value)||value.ValueKind!=JsonValueKind.True||!enabled.TryGetProperty("version",out var version)||version.GetInt32()!=1||
                             !enabled.TryGetProperty("boot_id",out var ackBoot)||ackBoot.GetString()!=identity.Boot.ToString(System.Globalization.CultureInfo.InvariantCulture)||
                             !enabled.TryGetProperty("stream_id",out var ackStream)||Wire.JsonUInt32(ackStream)!=identity.StreamId||

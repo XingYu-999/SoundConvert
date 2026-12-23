@@ -53,6 +53,7 @@ public sealed record StreamDescriptor(uint StreamId, uint Epoch, ulong Token, in
     public AudioFormat Format => NegotiatedFormat ?? AudioFormat.Pcm16;
     public bool BundleEnabled { get; init; }
     public bool RepairEnabled { get; init; }
+    public bool WiredRepairEnabled { get; init; }
     public bool TimedPcm { get; init; }
 }
 public sealed record AudioPacket(ushort Flags, uint Sequence, ulong SampleIndex, ushort Frames, byte[] Pcm,

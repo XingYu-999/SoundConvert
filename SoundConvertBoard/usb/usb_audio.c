@@ -240,9 +240,13 @@ static bool consume(uint32_t now) {
   // the transition, a muted block is exactly zero (also for packed 24-bit PCM).
   if(applied_gain==1.0f&&target_gain==1.0f){current.unity_gain_blocks++;}
   else if(applied_gain==0.0f&&target_gain==0.0f){memset(block.pcm,0,bytes);current.muted_blocks++;}
-  else {current.scaled_blocks++;for (unsigned i=0; i<block.frames; ++i) {
-    float gain = applied_gain +
-      (target_gain-applied_gain)*(float)(i+1)/(float)block.frames;
+  else {current.scaled_blocks++;
+    // A steady attenuated stream (including the 80% default) needs no
+    // per-frame division. Keep the original ramp for actual gain changes.
+    bool ramp=applied_gain!=target_gain;
+    for (unsigned i=0; i<block.frames; ++i) {
+    float gain = ramp ? applied_gain +
+      (target_gain-applied_gain)*(float)(i+1)/(float)block.frames : target_gain;
     for (unsigned ch=0; ch<2; ++ch) {
       uint8_t*p=block.pcm+i*stride+ch*(stride/2);
       int32_t input;

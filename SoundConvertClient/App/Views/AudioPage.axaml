@@ -1,69 +1,107 @@
-<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:vm="using:SoundConvertClient" xmlns:controls="using:SoundConvertClient.Controls" xmlns:views="using:SoundConvertClient.Views" x:Class="SoundConvertClient.Views.AudioPage" x:DataType="vm:IBridgeView">
+<UserControl xmlns:u="https://irihi.tech/ursa" xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:vm="using:SoundConvertClient" xmlns:controls="using:SoundConvertClient.Controls" xmlns:views="using:SoundConvertClient.Views" x:Class="SoundConvertClient.Views.AudioPage" x:DataType="vm:IBridgeView">
   <StackPanel Spacing="16" MaxWidth="1440" HorizontalAlignment="Stretch">
     <TextBlock Classes="title" Text="播放"/>
-    <TextBlock IsVisible="{Binding FirmwareMaintenanceOnly}" Text="{Binding FirmwareCompatibilityHint}" Foreground="{StaticResource DangerText}" TextWrapping="Wrap"/>
+    <TextBlock IsVisible="{Binding FirmwareMaintenanceOnly}" Text="{Binding FirmwareCompatibilityHint}" Foreground="{DynamicResource DangerText}" TextWrapping="Wrap"/>
     <Border Name="OutputStabilityCard" Classes="card"><StackPanel Spacing="12">
       <TextBlock Classes="section" Text="输出设备与稳定性"/>
       <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10"><controls:NoWheelComboBox Name="OutputEndpointSelector" ItemsSource="{Binding Outputs}" SelectedItem="{Binding SelectedOutput}" IsEnabled="{Binding !IsBusy}" HorizontalAlignment="Stretch" PlaceholderText="选择电脑耳机或扬声器" AutomationProperties.Name="电脑输出设备"/><StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8"><Button Content="刷新" Command="{Binding RefreshOutputsCommand}" AutomationProperties.Name="刷新输出设备"/><Button x:Name="ListeningToggleButton" Classes="connection" Classes.connected="{Binding IsMonitoring}" Content="{Binding ListeningButtonText}" Command="{Binding ToggleListeningCommand}" IsEnabled="{Binding CanToggleListening}" MinWidth="130"/><Button Content="Windows 声音设置" Command="{Binding OpenWindowsSoundCommand}"/></StackPanel></Grid><TextBlock Text="{Binding OutputName}" FontWeight="SemiBold" TextWrapping="Wrap"/><TextBlock Text="{Binding OutputFormat}" Classes="caption"/><views:OutputVolumePanel/>
       <TextBlock Text="{Binding PlaybackLabel}" FontWeight="SemiBold" TextWrapping="Wrap"/>
 
-      <Border Height="1" Background="{StaticResource Border}"/>
-      <TextBlock Classes="section" Text="稳定性调整"/>
-      <StackPanel Spacing="8">
-      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
-        <TextBlock Classes="fieldLabel" Text="缓冲上限"/>
-        <CheckBox Name="AutoBufferSwitch" Grid.Column="1" Content="自动调整" IsChecked="{Binding AutoBufferEnabled}" AutomationProperties.Name="自动调整缓冲上限" ToolTip.Tip="有线 40–80 ms，无线 64–128 ms。近期抖动减小后自动降低上限。"/>
-      </Grid>
-      <Grid ColumnDefinitions="*,80" ColumnSpacing="16">
-        <Slider Name="MaximumBufferInput" Minimum="4" Maximum="500" TickFrequency="1" IsSnapToTickEnabled="True" Value="{Binding BufferSliderMs}" IsEnabled="{Binding !AutoBufferEnabled}" AutomationProperties.Name="缓冲上限毫秒"/>
-        <TextBlock Grid.Column="1" Text="{Binding BufferSliderMs,StringFormat='{}{0} ms'}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
-      </Grid>
-      <StackPanel Spacing="8" IsVisible="{Binding TimedSendSupported}">
-        <CheckBox Name="TimedSendToggle" Content="定时发送" IsChecked="{Binding TimedSendingEnabled}"/>
-        <StackPanel Spacing="6" IsVisible="{Binding TimedSendActive}">
-          <Grid ColumnDefinitions="*,Auto"><TextBlock Classes="fieldLabel" Text="发送间隔"/><CheckBox Name="AutoIntervalSwitch" Grid.Column="1" Content="自动调整" IsChecked="{Binding AutoSendIntervalEnabled}" AutomationProperties.Name="自动调整发送间隔"/></Grid>
-          <Grid ColumnDefinitions="*,80" ColumnSpacing="16">
-            <Slider Name="SendIntervalSlider" Minimum="1" Maximum="12" TickFrequency="1" IsSnapToTickEnabled="True" Value="{Binding IntervalSliderMs}" IsEnabled="{Binding !AutoSendIntervalEnabled}" AutomationProperties.Name="发送间隔毫秒"/>
-            <TextBlock Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center" Text="{Binding IntervalSliderMs,StringFormat='{}{0} ms'}"/>
-          </Grid>
-        </StackPanel>
+      <u:Divider Margin="0,2"/>
+      <Expander Name="EnhancementExpander" Header="声音增强与均衡器">
+        <views:AudioProcessingPanel Margin="0,10,0,0"/>
+      </Expander>
+      <StackPanel IsVisible="{Binding BluetoothAudioAvailable}" Spacing="6">
+        <TextBlock Classes="section" Text="音频传输"/>
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+          <CheckBox Name="BluetoothAudioSwitch" IsChecked="{Binding BluetoothAudioEnabled}" IsEnabled="{Binding !IsBusy}" Content="蓝牙数据透传（实验）"/>
+          <Button Grid.Column="1" Command="{Binding ApplyOutputSettingsCommand}" Content="应用并重新开始输出" IsVisible="{Binding IsMonitoring}"/>
+        </Grid>
+        <TextBlock Classes="caption" TextWrapping="Wrap" Text="控制和状态查询始终走网络。勾选后，蓝牙串口传输 SBC 立体声和 16 kHz 压缩语音。请先配对同一块开发板。麦克风下次启动时切换。"/>
+        <TextBlock Classes="caption" IsVisible="{Binding BluetoothAudioEnabled}" TextWrapping="Wrap" Text="蓝牙重传可能增加延迟并造成断音，双向传输时更明显。如有卡顿，请取消勾选后重新启动输出和输入。"/>
+        <TextBlock Text="{Binding PlaybackPorts}" TextWrapping="Wrap"/>
+        <TextBlock Classes="caption" Text="{Binding OutputSettingsStatus}"/>
       </StackPanel>
-      <CheckBox Name="AllowCodecFallbackSwitch" IsVisible="{Binding CodecFallbackSupported}" IsChecked="{Binding AllowCodecFallback}" Content="持续缺帧时允许自动降码率" ToolTip.Tip="确认网络丢包影响播放后临时使用低带宽编码。连续稳定后试回原设置，关闭可恢复所选编码。"/>
-      <TextBlock Classes="caption" IsVisible="{Binding HasCodecFallbackStatus}" Text="{Binding CodecFallbackStatus}" TextWrapping="Wrap"/>
-      <TextBlock Classes="caption" Text="{Binding TuningStatus}" TextWrapping="Wrap"/>
+      <StackPanel Spacing="10">
+        <TextBlock Classes="section" Text="稳定性调整"/>
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="14">
+          <Border Classes="inset" Padding="14,12">
+            <StackPanel Spacing="10">
+              <Grid ColumnDefinitions="*,Auto">
+                <TextBlock Classes="fieldLabel" VerticalAlignment="Center" Text="缓冲上限"/>
+                <CheckBox Name="AutoBufferSwitch" Grid.Column="1" Content="自动调整" IsChecked="{Binding AutoBufferEnabled}"
+                          AutomationProperties.Name="自动调整缓冲上限" ToolTip.Tip="有线 36–80 ms，Wi-Fi 64–128 ms，蓝牙 96–192 ms。根据实际缓冲消耗和欠载调整，稳定后逐步降低上限。"/>
+              </Grid>
+              <Grid ColumnDefinitions="*,65" ColumnSpacing="12">
+                <Slider Name="MaximumBufferInput" Minimum="4" Maximum="500" TickFrequency="1" IsSnapToTickEnabled="True"
+                        Value="{Binding BufferSliderMs}" IsEnabled="{Binding !AutoBufferEnabled}" AutomationProperties.Name="缓冲上限毫秒"/>
+                <TextBlock Grid.Column="1" FontWeight="SemiBold" Foreground="{DynamicResource AccentStrong}"
+                           Text="{Binding BufferSliderMs,StringFormat='{}{0} ms'}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+              </Grid>
+            </StackPanel>
+          </Border>
+          <StackPanel Grid.Column="1" IsVisible="{Binding !BluetoothAudioEnabled}"><Border Classes="inset" Padding="14,12" Width="354" IsVisible="{Binding TimedSendSupported}">
+            <StackPanel Spacing="10">
+              <Grid ColumnDefinitions="*,Auto">
+                <CheckBox Name="TimedSendToggle" Content="定时发送" IsChecked="{Binding TimedSendingEnabled}"/>
+                <CheckBox Name="AutoIntervalSwitch" Grid.Column="1" Content="自动调整" IsVisible="{Binding TimedSendActive}"
+                          IsChecked="{Binding AutoSendIntervalEnabled}" AutomationProperties.Name="自动调整发送间隔"/>
+              </Grid>
+              <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10" IsVisible="{Binding TimedSendActive}">
+                <TextBlock Classes="caption" Text="发送间隔" VerticalAlignment="Center"/>
+                <Slider Grid.Column="1" Name="SendIntervalSlider" Minimum="1" Maximum="12" TickFrequency="1" IsSnapToTickEnabled="True"
+                        Value="{Binding IntervalSliderMs}" IsEnabled="{Binding !AutoSendIntervalEnabled}" AutomationProperties.Name="发送间隔毫秒"/>
+                <TextBlock Grid.Column="2" FontWeight="SemiBold" Foreground="{DynamicResource AccentStrong}"
+                           Text="{Binding IntervalSliderMs,StringFormat='{}{0} ms'}" VerticalAlignment="Center"/>
+              </Grid>
+              <TextBlock IsVisible="{Binding !TimedSendActive}" Text="就绪后立即发送" Classes="caption"/>
+            </StackPanel>
+          </Border></StackPanel>
+        </Grid>
+        <StackPanel Spacing="8" IsVisible="{Binding !BluetoothAudioEnabled}">
+          <CheckBox Name="AllowCodecFallbackSwitch" IsVisible="{Binding CodecFallbackSupported}" IsChecked="{Binding AllowCodecFallback}" Content="持续缺帧时允许自动降码率" ToolTip.Tip="确认网络丢包影响播放后临时使用低带宽编码。连续稳定后试回原设置，关闭可恢复所选编码。"/>
+          <TextBlock Classes="caption" IsVisible="{Binding HasCodecFallbackStatus}" Text="{Binding CodecFallbackStatus}" TextWrapping="Wrap"/>
+        </StackPanel>
+        <TextBlock Classes="caption" Text="{Binding TuningStatus}" TextWrapping="Wrap"/>
       </StackPanel>
       <Expander Header="高级稳定性设置"><StackPanel Spacing="10" Margin="0,10,0,0">
+        <StackPanel Spacing="10" IsVisible="{Binding !BluetoothAudioEnabled}">
         <TextBlock Classes="fieldLabel" Text="传输编码"/><controls:NoWheelComboBox Name="TransportCodecSelector" SelectedIndex="{Binding TransportCodecIndex}" HorizontalAlignment="Stretch"><ComboBoxItem Content="PCM 无压缩（保留原始精度）"/><ComboBoxItem Content="IMA ADPCM 有损（4-bit ADPCM）" IsEnabled="{Binding CompressionSupported}" ToolTip.Tip="需要支持 IMA ADPCM 的固件；24 位音频先量化为 16 位"/><ComboBoxItem Content="SBC 有损（联合立体声）" IsEnabled="{Binding SbcSupported}"/></controls:NoWheelComboBox>
         <StackPanel IsVisible="{Binding SbcSelected}" Spacing="4">
           <TextBlock Classes="fieldLabel" Text="SBC 比特池（bitpool）"/>
           <NumericUpDown Name="SbcBitpoolInput" Value="{Binding SbcBitpool}" Minimum="2" Maximum="64" Increment="1" FormatString="0" HorizontalAlignment="Left" Width="130" AutomationProperties.Name="SBC 比特池"/>
           <TextBlock Classes="caption" TextWrapping="Wrap" Text="数值越高，编码可用的比特越多。默认 51，在 48 kHz 下为 345 kbps。支持 44.1 和 48 kHz，24 位输入按 16 位编码。"/>
         </StackPanel>
-        <CheckBox Content="网络纠错（每 4 包增加 1 个修复包）" IsChecked="{Binding NetworkFecEnabled}"/>
+        <CheckBox Content="网络纠错（每 4 包增加 1 个修复包）" IsChecked="{Binding NetworkFecEnabled}"
+                  ToolTip.Tip="有线 PCM 和 IMA 关闭此项时可按需补发，开启后使用 XOR 纠错。"/>
+        </StackPanel>
         <TextBlock Classes="fieldLabel" Text="重采样质量"/><controls:NoWheelComboBox ItemsSource="{Binding ResamplingQualities}" SelectedIndex="{Binding ResamplingQualityIndex}" Width="180" HorizontalAlignment="Left"/>
+        <StackPanel Spacing="10" IsVisible="{Binding !BluetoothAudioEnabled}">
         <TextBlock Classes="fieldLabel" Text="时间与频差观测"/><controls:NoWheelComboBox Name="ClockModeSelector" ItemsSource="{Binding ClockModes}" SelectedIndex="{Binding ClockModeIndex}" HorizontalAlignment="Stretch" AutomationProperties.Name="时间与频差观测模式"/>
-        <TextBlock Classes="caption" Text="{Binding BufferBudgetSummary}" TextWrapping="Wrap"/>
+
         <TextBlock Text="{Binding ClockStatus}" TextWrapping="Wrap" Classes="caption"/>
         <TextBlock Classes="caption" Text="默认使用原有控制。仅观测不调速；实验辅助需三种时钟均合格，失效自动回退。变更模式后应用并重新开始输出；不代表已降低耳机实际延迟。"/>
-        <StackPanel Orientation="Horizontal" Spacing="12">
+        </StackPanel>
+        <TextBlock Classes="caption" Text="{Binding BufferBudgetSummary}" TextWrapping="Wrap"/>
+        <StackPanel Orientation="Horizontal" Spacing="12" IsVisible="{Binding !BluetoothAudioAvailable}">
           <Button Name="ApplyOutputSettingsButton" Content="应用并重新开始输出" Command="{Binding ApplyOutputSettingsCommand}"/>
           <TextBlock VerticalAlignment="Center" Classes="caption" Text="{Binding OutputSettingsStatus}"/>
         </StackPanel>
       </StackPanel></Expander>
-      <Border Height="1" Background="{StaticResource Border}"/>
+      <u:Divider Margin="0,2"/>
       <StackPanel Name="PlaybackLiveMetrics" Spacing="10">
         <TextBlock Classes="section" Text="诊断"/>
         <TextBlock Text="{Binding PacketCount, StringFormat=有效音频包：{0}}" Classes="caption"/>
         <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
-          <Border Background="#F5F8FF" CornerRadius="8" Padding="12,10"><controls:MetricTrend Name="BufferTrend" Height="120" Title="缓冲水位" Unit="ms" Value="{Binding PlaybackBufferMs}" UpperLimit="{Binding BufferSliderMs}" HasValue="{Binding HasPlaybackMetrics}" SampleId="{Binding PlaybackMetricSequence}" Generation="{Binding PlaybackMetricGeneration}" AutomationProperties.Name="缓冲水位最近60秒折线图"/></Border>
-          <Border Grid.Column="1" Background="#F8F5FF" CornerRadius="8" Padding="12,10"><controls:MetricTrend Name="DriftTrend" Height="120" Title="时钟漂移" Unit="ppm" Signed="True" Value="{Binding PlaybackDriftPpm}" HasValue="{Binding HasPlaybackMetrics}" SampleId="{Binding PlaybackMetricSequence}" Generation="{Binding PlaybackMetricGeneration}" AutomationProperties.Name="时钟漂移最近60秒折线图"/></Border>
+          <Border Background="{DynamicResource PlotBlue}" CornerRadius="8" Padding="12,10"><controls:MetricTrend Name="BufferTrend" Height="120" Title="缓冲水位" Unit="ms" Value="{Binding PlaybackBufferMs}" UpperLimit="{Binding BufferSliderMs}" HasValue="{Binding HasPlaybackMetrics}" SampleId="{Binding PlaybackMetricSequence}" Generation="{Binding PlaybackMetricGeneration}" AutomationProperties.Name="缓冲水位最近60秒折线图"/></Border>
+          <Border Grid.Column="1" Background="{DynamicResource PlotPurple}" CornerRadius="8" Padding="12,10"><controls:MetricTrend Name="DriftTrend" Height="120" Title="时钟漂移" Unit="ppm" Signed="True" Value="{Binding PlaybackDriftPpm}" HasValue="{Binding HasPlaybackMetrics}" SampleId="{Binding PlaybackMetricSequence}" Generation="{Binding PlaybackMetricGeneration}" AutomationProperties.Name="时钟漂移最近60秒折线图"/></Border>
         </Grid>
       </StackPanel>
     </StackPanel></Border>
     <Border Classes="card"><StackPanel Spacing="10"><TextBlock Classes="section" Text="Host 快捷控制"/><views:HostMediaPanel/></StackPanel></Border>
     <StackPanel Spacing="6"><TextBlock Text="{Binding IntegrityText}" Classes="caption"/><TextBlock Text="{Binding AudioProcessingStatus}" Classes="caption"/></StackPanel>
-    <Expander Name="AudioAdvancedExpander" Header="高级：接收电平、声音处理与诊断"><StackPanel Spacing="14" Margin="0,10,0,0">
-      <views:AudioLevelPanel/><views:AudioProcessingPanel/>
+    <Expander Name="AudioAdvancedExpander" Header="接收电平与播放诊断"><StackPanel Spacing="14" Margin="0,10,0,0">
+      <views:AudioLevelPanel/>
       <Border Classes="card"><StackPanel Spacing="10"><TextBlock Classes="section" Text="本地播放增益"/><TextBlock Classes="caption" Text="应用内增益，独立于 Windows 输出设备音量和声卡内部音量。"/><Grid ColumnDefinitions="*,Auto" ColumnSpacing="16"><Slider Minimum="0" Maximum="100" Value="{Binding Volume}"/><TextBlock Grid.Column="1" Text="{Binding Volume,StringFormat={}{0:0}%}" VerticalAlignment="Center"/></Grid><CheckBox Content="仅静音本地播放" IsChecked="{Binding Muted}"/><TextBlock Text="{Binding ActualFormat}" TextWrapping="Wrap"/><TextBlock Text="{Binding IntegrityText}" Classes="caption"/><TextBlock Text="{Binding OutputBackend}" Classes="caption"/><TextBox Text="{Binding AudioStats}" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="180" MaxHeight="360" FontFamily="Cascadia Mono, Consolas"/></StackPanel></Border>
     </StackPanel></Expander>
   </StackPanel>

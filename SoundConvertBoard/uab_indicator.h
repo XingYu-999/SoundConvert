@@ -21,5 +21,6 @@ static inline bool uab_indicator_mode_parse(const char *name, uint8_t *mode) {
 void uab_indicator_init(uint8_t mode);
 void uab_indicator_set_mode(uint8_t mode);
 void uab_indicator_identify(unsigned seconds);
+void uab_indicator_set_flashing(bool active);
 void uab_indicator_task(void);
 #endif

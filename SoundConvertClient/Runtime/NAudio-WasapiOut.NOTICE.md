@@ -1,5 +1,9 @@
 # NAudio WasapiOut adaptation
 
+The render thread requests scoped Windows MMCSS audio scheduling. In ordinary
+automatic wired playback the shared queue uses the same period-based limit
+and drain fallback as wireless playback.
+
 `ClockedWasapiOut.cs` derives from NAudio 2.2.1 `NAudio.Wasapi/WasapiOut.cs`:
 https://github.com/naudio/NAudio/blob/v2.2.1/NAudio.Wasapi/WasapiOut.cs
 
@@ -25,10 +29,11 @@ unknown. These facts do not relax clock qualification or prove physical audio
 quality. The first second after Start is excluded from steady zero-padding
 counts.
 
-The production default continues using the original NAudio `WasapiOut`.
-`ClockedWasapiOut` is selected only by the explicit observation option. Its
-`IAudioClock` observer preserves raw HRESULT values and rejects `S_FALSE`, rather
-than relying on NAudio 2.2.1 `AudioClockClient.GetPosition`'s Boolean wrapper.
+Automatic wired and wireless shared playback use this adaptation to limit queued frames to one device
+period plus 5 ms on endpoints with a default period of 10 ms or less. An
+empty queue restores the full device capacity for the session. Exclusive
+playback and explicit clock observation use the full buffer. The optional
+`IAudioClock` observer preserves raw HRESULT values and rejects `S_FALSE`.
 
 `OutputClockNative.cs` declares only the Windows COM ABI needed to activate the
 render client and read `IAudioClock`. Its raw position is interpreted with the

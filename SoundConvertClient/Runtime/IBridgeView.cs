@@ -59,6 +59,7 @@ public interface IBridgeView
     bool AudioProcessingEnabled {get;set;}
     double AudioBalance {get;set;}
     bool AudioMono {get;set;}
+    double AudioDetailAmount {get;set;}
     bool AudioEqEnabled {get;set;}
     double AudioEqLowDb {get;set;}
     double AudioEqMidDb {get;set;}
@@ -298,6 +299,8 @@ public interface IBridgeView
     bool AllowCodecFallback {get;set;}
     string CodecFallbackStatus {get;}
     bool HasCodecFallbackStatus {get;}
+    bool BluetoothAudioAvailable { get; }
+    bool BluetoothAudioEnabled { get; set; }
     bool AutoBufferEnabled { get; set; }
     bool AutoSendIntervalEnabled { get; set; }
     int BufferSliderMs { get; set; }

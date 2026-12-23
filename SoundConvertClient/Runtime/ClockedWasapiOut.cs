@@ -41,6 +41,26 @@ namespace SoundConvertClient
         internal IOutputClockReader OpenClockReader() => OutputClockNative.OpenReader(rawAudioClient, renderTiming.Read);
         internal int ActualBufferFrames => audioClient.BufferSize;
         internal long ReportedStreamLatency => audioClient.StreamLatency;
+        internal bool LimitSharedQueue { get; init; }
+        private volatile int queueTargetFrames;
+        internal double QueueTargetMs => queueTargetFrames * 1000d / OutputWaveFormat.SampleRate;
+        internal bool QueueFallback { get; private set; }
+        internal bool RenderMmcss { get; private set; }
+
+        private int SharedQueueTarget(int capacity)
+        {
+            if (!LimitSharedQueue || !isUsingEventSync || shareMode != AudioClientShareMode.Shared) return capacity;
+            try
+            {
+                // Leave one mix period plus 5 ms of scheduling margin queued.
+                // The device's reported capacity and system mix period stay unchanged.
+                long period = audioClient.DefaultDevicePeriod;
+                if (period > 0 && period <= 100000)
+                    return Math.Min(capacity, (int)Math.Ceiling((period + 50000) * OutputWaveFormat.SampleRate / 10000000d));
+            }
+            catch (COMException) { }
+            return capacity;
+        }
         
         /// <summary>
         /// Playback Stopped
@@ -110,6 +130,8 @@ namespace SoundConvertClient
 
         private void PlayThread()
         {
+            using var scheduling = new UsbAudioBridge.AudioReceiveScheduling();
+            RenderMmcss = scheduling.Registered;
             ResamplerDmoStream resamplerDmoStream = null;
             IWaveProvider playbackProvider = sourceProvider;
             Exception exception = null;
@@ -122,11 +144,12 @@ namespace SoundConvertClient
                 }
                 // fill a whole buffer
                 bufferFrameCount = audioClient.BufferSize;
+                queueTargetFrames = SharedQueueTarget(bufferFrameCount);
                 renderTiming.Reset(bufferFrameCount, OutputWaveFormat.SampleRate);
                 bytesPerFrame = OutputWaveFormat.Channels * OutputWaveFormat.BitsPerSample / 8;
                 if (readBuffer == null || readBuffer.Length < bufferFrameCount * bytesPerFrame)
                     readBuffer = new byte[bufferFrameCount * bytesPerFrame];
-                if (FillBuffer(playbackProvider, bufferFrameCount))
+                if (FillBuffer(playbackProvider, queueTargetFrames))
                 {
                     // played a zero length stream - exit immediately
                     return;
@@ -173,7 +196,14 @@ namespace SoundConvertClient
                             numFramesPadding = audioClient.CurrentPadding;
                             renderTiming.RecordPadding(numFramesPadding, paddingBegin, Stopwatch.GetTimestamp());
                         }
-                        int numFramesAvailable = bufferFrameCount - numFramesPadding;
+                        if (numFramesPadding == 0 && queueTargetFrames < bufferFrameCount)
+                        {
+                            // The driver drained the shorter queue. Keep its
+                            // full capacity for the rest of this session.
+                            QueueFallback = true;
+                            queueTargetFrames = bufferFrameCount;
+                        }
+                        int numFramesAvailable = queueTargetFrames - numFramesPadding;
                         if (numFramesAvailable > 10) // see https://naudio.codeplex.com/workitem/16363
                         {
                             if (FillBuffer(playbackProvider, numFramesAvailable))

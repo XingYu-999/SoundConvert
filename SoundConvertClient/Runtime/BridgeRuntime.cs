@@ -95,6 +95,7 @@ public sealed partial class BridgeRuntime:INotifyPropertyChanged,IAsyncDisposabl
         InitializeFormats();var settings=LocalStore.LoadSettings();AllowCodecFallback=settings.AllowCodecFallback;LoadUdpPorts(settings);try{settings.Processing?.Validate();processingSettings=settings.Processing??new();}catch(ArgumentException){processingSettings=new();}autoConnectBoard=settings.LastSuccessfulDevice??settings.AutoConnectBoard;autoConnectLastDevice=settings.AutoConnectLastDevice;autoReconnectEnabled=settings.AutoReconnectEnabled;autoConnectMigrationNotice=settings.AutoConnectMigrationNotice;monitorIntervalSeconds=LocalStore.ValidMonitorInterval(settings.MonitorIntervalSeconds);Address=settings.Address;rememberedDevice=settings.DeviceId;
         LoadSearchAdapters(settings.SearchAdapterId,settings.SearchAdapterAddress??settings.LocalAddress);
         CloseToTray=settings.CloseToTray;StartInTray=settings.StartInTray;StartAtLogin=settings.StartAtLogin;Volume=settings.Volume;Muted=settings.Muted;
+        bluetoothAudioDeviceId=settings.BluetoothAudioDeviceId;
         PendingTransaction=settings.PendingTransaction??"";pendingDevice=settings.PendingDevice??"";MaximumBufferMs=settings.MaximumBufferMs;ResamplingQuality=settings.ResamplingQuality;NetworkFecEnabled=settings.NetworkFecEnabled;TransportCodec=settings.TimedSendingEnabled is null && settings.TimedPcmSelected ? AudioTransportCodec.Pcm : settings.TransportCodec;SbcBitpool=settings.SbcBitpool;TimedSendingEnabled=settings.TimedSendingEnabled??true;AutoBufferEnabled=settings.AutoBufferEnabled;AutoSendIntervalEnabled=settings.AutoSendIntervalEnabled;SendIntervalMs=settings.SendIntervalMs;ClockModeIndex=settings.ClockModeIndex;
         pendingResumeListening=settings.PendingResumeListening;pendingResumeMicrophone=settings.PendingResumeMicrophone;pendingRestartUsb=settings.PendingRestartUsb;pendingUsbRevision=settings.PendingUsbRevision??"";pendingBroadcastAdapter=settings.PendingBroadcastAdapter??"";
         IsNavigationExpanded=settings.NavigationExpanded;MinimizeToTray=settings.MinimizeToTray;ConnectionAnnouncementEnabled=settings.ConnectionAnnouncementEnabled;
@@ -284,6 +285,10 @@ public sealed partial class BridgeRuntime:INotifyPropertyChanged,IAsyncDisposabl
     async Task ReadCapabilities()
     {
         var data=await Session.RequestAsync("GET_CAPABILITIES");WirelessSupported=data.TryGetProperty("wifi_control_v1",out var wifi)&&wifi.ValueKind==JsonValueKind.True;boardClockObservation=!data.TryGetProperty("clock_observation_v1",out var clockCap)||clockCap.ValueKind==JsonValueKind.True;ReadHostKeyCapabilities(data);ReadUsbProfileCapabilities(data);ReadIndicatorCapabilities(data);ReadUdpPortCapabilities(data);captureVolumeSupported=data.TryGetProperty("capture_volume_supported",out var cv)&&cv.GetBoolean();Changed(nameof(CanControlCaptureVolume));HiResSupported=data.TryGetProperty("hi_res_supported",out var available)&&available.GetBoolean();MicrophoneSupported=data.TryGetProperty("capture_supported",out var cap)&&cap.GetBoolean();runtimeStatusSupported=data.TryGetProperty("runtime_status_supported",out var runtime)&&runtime.GetBoolean();
+        SetBluetoothAudioAddress(WirelessSupported&&!BluetoothPath&&
+            data.TryGetProperty("rfcomm_audio_v1",out var bt)&&bt.ValueKind==JsonValueKind.True&&
+            data.TryGetProperty("bt_address",out var address)&&address.ValueKind==JsonValueKind.String&&
+            address.GetString() is {} mac&&WindowsBluetooth.IsAddress(mac)?mac:"");
         formatSelectionSupported=data.TryGetProperty("format_selection_supported",out var selection)&&selection.GetBoolean();
         internalVolumeSupported=data.TryGetProperty("internal_volume_control_supported",out var master)&&master.GetBoolean();
         CompressionSupported=data.TryGetProperty("audio_codecs",out var codecs)&&codecs.ValueKind==JsonValueKind.Array&&codecs.EnumerateArray().Any(x=>x.GetString()=="ima_adpcm");
@@ -379,21 +384,33 @@ public sealed partial class BridgeRuntime:INotifyPropertyChanged,IAsyncDisposabl
     async Task StartPlayback()
     {
         await StopPlaybackCore();if(SelectedOutput?.DeviceId is not {} endpoint||IsBoardOutput(SelectedOutput))throw new InvalidOperationException("请选择可用的电脑耳机或扬声器；不能把开发板自己的 USB 声卡作为监听输出。");
-        WindowsAudio? output=null;AudioReceiver? input=null;
+        WindowsAudio? output=null;AudioReceiver? input=null;Stream? channel=null;
+        bool bt=BluetoothAudioEnabled;
         try
         {
-            if(SbcSelected&&!SbcSupported)throw new NotSupportedException("当前开发板固件未声明 SBC 支持，请更新固件或选择其他传输编码。");
-            if(TransportCodec==AudioTransportCodec.ImaAdpcm&&!CompressionSupported)throw new NotSupportedException("当前开发板未声明 IMA ADPCM 支持，请更新配套固件或选择 PCM 无压缩。");
-            InitializePlaybackTuning();selectedStreamCodec=TransportCodec;selectedStreamPool=SbcBitpool;codecProtected=false;
+            if((bt||SbcSelected)&&!SbcSupported)throw new NotSupportedException("当前开发板固件未声明 SBC 支持，请更新固件或选择其他传输编码。");
+            if(!bt&&TransportCodec==AudioTransportCodec.ImaAdpcm&&!CompressionSupported)throw new NotSupportedException("当前开发板未声明 IMA ADPCM 支持，请更新配套固件或选择 PCM 无压缩。");
+            InitializePlaybackTuning();selectedStreamCodec=bt?AudioTransportCodec.Sbc:TransportCodec;selectedStreamPool=bt?24:SbcBitpool;codecProtected=false;
             CodecFallbackStatus="";codecPolicy.ResetWindow();retryCodecAfter=default;
-            var ports=udpPorts;EnsureBoardUdpPort(ports.BoardPlayback,49162);bool observeClock=clockMode!=ClockObservationMode.Legacy && boardClockObservation;
-            PlaybackLabel="正在准备电脑输出与网络音频…";await WindowsAudio.PrewarmAsync(endpoint,ResamplingQuality);output=new WindowsAudio(endpoint,BufferSliderMs,ResamplingQuality,observeClock:observeClock&&clockStage==ClockObservationStage.Full);output.Buffer.Gain=(float)Volume/100;output.Buffer.Mute=Muted;output.PostProcessor.SetTargetSettings(processingSettings);output.PostProcessor.BeginResumeFade();
-            if(AutoBufferEnabled)output.Buffer.SetAutomaticMaximumBufferMs(autoBufferMs);
-            input=OpenReceiver(ports,TransportCodec,SbcBitpool,NetworkFecEnabled,observeClock,TimedSendActive?IntervalSliderMs:0,BufferSliderMs);input.Packet+=output.Buffer.Add;await output.StartAndWarmUpAsync();await input.StartAsync();
+            var ports=udpPorts;if(!bt)EnsureBoardUdpPort(ports.BoardPlayback,49162);bool observeClock=!bt&&clockMode!=ClockObservationMode.Legacy && boardClockObservation;
+            PlaybackLabel="正在准备电脑输出与网络音频…";
+            await WindowsAudio.PrewarmAsync(endpoint,ResamplingQuality);
+            output=new WindowsAudio(endpoint,BufferSliderMs,ResamplingQuality,exclusiveFormat:null,
+                observeClock:observeClock&&clockStage==ClockObservationStage.Full,limitSharedQueue:WirelessSupported||AutoBufferEnabled);
+            output.Buffer.Gain=(float)Volume/100;output.Buffer.Mute=Muted;output.PostProcessor.SetTargetSettings(processingSettings);output.PostProcessor.BeginResumeFade();
+            if(AutoBufferEnabled)output.Buffer.SetAutomaticMaximumBufferMs(autoBufferMs,WirelessSupported,bt?PlaybackCadence.Bluetooth.BurstReserveMs:0);
+            if(bt){
+                PlaybackLabel="正在连接开发板蓝牙数据通道…";
+                channel=await WindowsBluetooth.OpenAudioAsync(bluetoothAudioAddress,false,lifetime.Token);
+                input=new AudioReceiver(Session,port:0,codec:AudioTransportCodec.Sbc,sbcBitpool:selectedStreamPool,
+                    playbackBufferMs:BufferSliderMs,indexedPlayback:true,bluetoothAudio:channel);
+                channel=null; // receiver owns the channel
+            }else input=OpenReceiver(ports,TransportCodec,SbcBitpool,NetworkFecEnabled,observeClock,TimedSendActive?IntervalSliderMs:0,BufferSliderMs);
+            input.Packet+=output.Buffer.Add;await output.StartAndWarmUpAsync();await input.StartAsync();
             if(observeClock)clockObservation=new(input,output,clockMode,clockStage);
-            audio=output;receiver=input;activePlaybackUdpPorts=ports;RefreshUdpPortStatus();PlaybackLabel="监听已建立，等待 USB 主机音频。";Log("正在监听 → "+output.Name);RefreshShell();
+            audio=output;receiver=input;activePlaybackUdpPorts=bt?null:ports;RefreshUdpPortStatus();PlaybackLabel="监听已建立，等待 USB 主机音频。";Log("正在监听 → "+output.Name);RefreshShell();
         }
-        catch{if(input is not null)await input.DisposeAsync();output?.Dispose();throw;}
+        catch{channel?.Dispose();if(input is not null)await input.DisposeAsync();output?.Dispose();throw;}
     }
     public async Task StopListening(){listeningIntent=false;await StopPlaybackCore();PlaybackLabel=IsConnected?"已停止本地监听；USB 模拟状态保持不变。":"尚未连接开发板";RefreshShell();}
     async Task StopPlaybackCore(){ResetPlaybackMetrics();ResetLevelMeters();await StopClockObservation();var current=receiver;receiver=null;tuningReceiver=null;adaptivePlayback.Reset();activePlaybackUdpPorts=null;RefreshUdpPortStatus();if(current is not null)await current.DisposeAsync();audio?.Dispose();audio=null;AudioStats="已停止监听";BufferLevel="—";DriftText="—";OutputBackend="输出已停止";RefreshShell();}
@@ -406,7 +423,14 @@ public sealed partial class BridgeRuntime:INotifyPropertyChanged,IAsyncDisposabl
         PublishPlaybackMetrics(Number(data,"buffer_ms"),Number(data,"estimated_drift_ppm"));
         BufferLevel=$"{Number(data,"buffer_ms"):F1} ms";DriftText=$"{Number(data,"estimated_drift_ppm"):F1} ppm";
         IntegrityText=$"非法包 {receiver.Invalid:N0} · 欠载 {Number(data,"output_underrun_callbacks"):N0} · 缺帧 {Number(data,"missing_frames"):N0} · 重同步 {Number(data,"resync_count"):N0}";
-        OutputBackend=$"{(receiver.Descriptor?.Codec switch {AudioTransportCodec.Sbc=>$"SBC · bitpool {receiver.Descriptor.SbcBitpool}",AudioTransportCodec.ImaAdpcm=>"IMA ADPCM 有损",_=>"PCM 无压缩"})} · {(receiver.SendIntervalMs>0?$"板端发送 {receiver.SendIntervalMs} ms":"即时发送")} · 预填充 {Number(data,"prefill_ms"):F1} ms / 起播水位 {Number(data,"drift_reference_ms"):F1} ms · 上限 {audio.Buffer.MaximumBufferMs} ms · WASAPI 实际缓冲 {Number(data,"actual_buffer_ms"):F1} ms";
+        if(receiver.Descriptor?.WiredRepairEnabled==true)
+            IntegrityText+=$" · 有线补发请求 {receiver.RepairRequests:N0}";
+        if(Number(data,"shortage_expansions")>0)
+            IntegrityText+=$" · 短时波形延展 {Number(data,"shortage_expansions"):N0}";
+        var backend=$"{(receiver.Descriptor?.Codec switch {AudioTransportCodec.Sbc=>$"SBC · bitpool {receiver.Descriptor.SbcBitpool}",AudioTransportCodec.ImaAdpcm=>"IMA ADPCM 有损",_=>"PCM 无压缩"})} · {(receiver.IsBluetooth?"蓝牙透传 · 网络控制":receiver.SendIntervalMs>0?$"板端发送 {receiver.SendIntervalMs} ms":"即时发送")} · 预填充 {Number(data,"prefill_ms"):F1} ms / 起播水位 {Number(data,"drift_reference_ms"):F1} ms · 上限 {audio.Buffer.MaximumBufferMs} ms · WASAPI 容量 {Number(data,"actual_buffer_ms"):F1} ms";
+        double target=Number(data,"queue_target_ms");
+        OutputBackend=target>0 ? backend+$" · 输出排队目标 {target:F1} ms"+
+            (data.TryGetProperty("queue_fallback",out var fallback)&&fallback.ValueKind==JsonValueKind.True?"（已恢复设备完整缓冲）":"") : backend;
         AudioStats=Pretty(data);Changed(nameof(BufferBudgetSummary));RefreshShell();
     }
     async Task PollRecovery()
@@ -427,7 +451,14 @@ public sealed partial class BridgeRuntime:INotifyPropertyChanged,IAsyncDisposabl
             if(!outputAvailable||supportedOutputFormats==0||SelectedOutput?.DeviceId is null||IsBoardOutput(SelectedOutput))return;
             if(receiver is not null&&receiver.IsRecovering&&receiver.Fault is null){PlaybackLabel="USB 格式变化，正在重新建立音频流…";return;}
             if(receiver is not null&&receiver.Accepted!=lastAccepted&&receiver.Fault is null){lastAccepted=receiver.Accepted;return;}
-            if(receiver is not null){var stats=await Session.RequestAsync("GET_STATS");if(stats.TryGetProperty("stream_running",out var running)&&running.GetBoolean()&&receiver.Fault is null&&!receiver.Ended)return;}
+            if(receiver is { Fault:null, Ended:false } current)
+            {
+                // During a USB pause, a recent START/KEEPALIVE already proved
+                // this subscription is live. Leave the TCP slot to status/UI.
+                if(current.HasRecentStreamConfirmation)return;
+                var stats=await Session.RequestAsync("GET_STATS");
+                if(stats.TryGetProperty("stream_running",out var running)&&running.GetBoolean())return;
+            }
             await StartPlayback();recoveryFailures=0;
         }
         catch(DeviceException error)when(error.Code is "WAITING_USB" or "USB_EMULATION_STOPPED" or "USB_EMULATION_TRANSITION_BUSY"){PlaybackLabel="等待 USB 音源就绪。";}

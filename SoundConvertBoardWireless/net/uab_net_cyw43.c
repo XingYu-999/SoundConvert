@@ -26,7 +26,7 @@ static struct { bool used; uint8_t endpoint,ip[4];uint16_t port,size;uint32_t or
 static uint32_t order;
 static uab_net_link_t link={.stage="UNCONFIGURED",.error="OK",.generation=1};
 static uab_wifi_config_t wifi;
-static bool initialized,associating,addressing,suspended,scan_active;
+static bool initialized,associating,addressing,suspended,scan_active,control_only;
 static uint64_t deadline,retry_at,scan_deadline;
 static unsigned backoff;
 static uab_wifi_scan_result_t scan[32];static unsigned scan_count;
@@ -105,6 +105,10 @@ void uab_net_close(unsigned n){
 bool uab_net_udp_open(unsigned n,uint16_t port){
     if(n>=8 || control(n))return false;uab_net_close(n);struct udp_pcb *p=udp_new_ip_type(IPADDR_TYPE_V4);if(!p)return false;
     if(udp_bind(p,IP_ANY_TYPE,port)!=ERR_OK){udp_remove(p);return false;}
+    // Endpoint 1 carries real-time playback, including negotiated ports.
+    // Ask DSCP-aware APs for expedited forwarding; leave discovery and
+    // management traffic at their default priority. ECN remains zero.
+    if(n==1)p->tos=46u<<2;
     ip_set_option(p,SOF_BROADCAST);datagrams[n].pcb=p;datagrams[n].port=p->local_port;udp_recv(p,udp_receive,(void*)(uintptr_t)n);return true;
 }
 int uab_net_udp_receive(unsigned n,uint8_t *out,unsigned cap,uint8_t ip[4],uint16_t *port){
@@ -178,6 +182,7 @@ bool uab_net_configure(const uab_wifi_config_t *c){
     if(!initialized && !initialize())return false;
     if(suspended){link.stage="SUSPENDED";return true;}
     cyw43_wifi_set_up(&cyw43_state,CYW43_ITF_STA,true,country());
+    control_only=false;
     cyw43_wifi_pm(&cyw43_state,CYW43_NO_POWERSAVE_MODE);
     cyw43_wifi_get_mac(&cyw43_state,CYW43_ITF_STA,link.address.mac);
     cyw43_state.netif[CYW43_ITF_STA].hostname="SoundConvert-W";
@@ -243,6 +248,17 @@ void uab_net_poll(void){
     if(duration>link.poll_max_us)link.poll_max_us=duration;
     uint64_t now=ms();
     if(!suspended)poll_wifi(now);
+#if CYW43_ENABLE_BLUETOOTH
+    // When media owns the radio, Wi-Fi only has intermittent control
+    // traffic. Restore the normal streaming policy on channel close.
+    if(!suspended&&link.ready){
+        bool media=uab_bt_media_active();
+        if(media!=control_only){
+            control_only=media;
+            cyw43_wifi_pm(&cyw43_state,media?CYW43_DEFAULT_PM:CYW43_NO_POWERSAVE_MODE);
+        }
+    }
+#endif
     update_wifi_led(now);
 }
 static int scan_result(void *arg,const cyw43_ev_scan_result_t *r){

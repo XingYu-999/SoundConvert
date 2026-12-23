@@ -13,6 +13,97 @@ static class PlaybackMarginChecks
     {
         int count=0;
         void Check(bool ok,string message){if(!ok)throw new Exception(message);count++;}
+        {
+            // Repeat the observed pattern: an isolated 21 ms pause, then
+            // clustered 14–17 ms delays, then a fully queued 45 ms burst.
+            var clock=new ManualClock();
+            var cadence=PlaybackCadence.For(AudioTransportCodec.Pcm,false,false);
+            int cap=cadence.StartupBuffer;
+            var b=new AudioBuffer(cap,clock);
+            b.SetAutomaticMaximumBufferMs(cap);
+            var policy=new AdaptivePlayback();
+            var pcm=new byte[192];var render=new float[960];int sent=0;
+            for(int ms=0;ms<=105000;ms++){
+                clock.SetMilliseconds(ms);
+                bool stalled=ms is >=10007 and <10028 or >=59000 and <59014 or
+                    >=62000 and <62016 or >=63000 and <63017 or >=100000 and <100045;
+                if(!stalled)while(sent<=ms){
+                    b.Add(new(0,(uint)sent,(ulong)sent*48,48,pcm));
+                    sent++;
+                }
+                if(ms%10==0)b.Read(render,0,render.Length);
+                if(ms%1000!=0)continue;
+                var measured=new PlaybackSample(b.TakeFrontierGapMs(),10,b.SteadyUnderruns,b.MissingFrames,b.Overflows,0)
+                    {DepletionMs=b.TakePeakDepletionMs()};
+                cap=policy.Observe(ms/1000d,measured,cap,1,cadence,true,false)?.BufferMs??cap;
+                b.SetAutomaticMaximumBufferMs(cap);
+                if(ms==30000)Check(cap==36,"one covered pause must settle back to low latency");
+                if(ms==99000)Check(cap>=68 && b.DriftReferenceMs>=55,"cluster provides burst coverage");
+            }
+            Check(b.OutputUnderruns==0 && b.Resyncs==0 && b.Overflows==0 && b.MissingFrames==0,
+                "45 ms delayed batch after clustered near misses remains continuous");
+        }
+        {
+            var clock=new ManualClock();var b=new AudioBuffer(36,clock);b.SetAutomaticMaximumBufferMs(36);
+            var render=new float[960];var pcm=new byte[192];
+            void Fill(uint start,uint end){for(uint i=start;i<end;i++)b.Add(new(0,i,i*48,48,pcm));}
+            Fill(0,20);b.Read(render,0,render.Length);
+            Check(b.TargetFrames==20*48&&b.RenderedFrames==480,"wired steady prefill is 20 ms at 10 ms demand");
+            clock.SetMilliseconds(10);b.Read(render,0,render.Length);
+            Check(b.OutputUnderruns==1&&b.TakePeakDepletionMs()>=9.9,"wired depletion sampled on starvation");
+            Fill(20,30);b.Read(render,0,render.Length);
+            Check(b.TargetFrames>20*48&&b.RenderedFrames==480,"wired re-prime leaves extra coverage");
+            Fill(30,40);b.Read(render,0,render.Length);Fill(40,50);b.Read(render,0,render.Length);
+            Check(b.OutputUnderruns==1&&b.TargetFrames==20*48&&b.Overflows==0&&b.RenderedFrames==1440,
+                "wired single-stall recovery returns to the low target");
+        }
+        {
+            var bt=PlaybackCadence.Bluetooth;
+            var buffer=new AudioBuffer(bt.StartupBuffer,new ManualClock());
+            buffer.SetAutomaticMaximumBufferMs(bt.StartupBuffer,bt.Wireless,bt.BurstReserveMs);
+            var data=new byte[192];
+            for(uint i=0;i<80;i++)buffer.Add(new(0,i,i*48,48,data));
+            buffer.Read(new float[960],0,960);
+            Check(buffer.RenderedFrames==480&&buffer.TargetFrames==80*48,"RFCOMM reserves space without waiting for the full cap");
+            for(uint i=80;i<144;i++)buffer.Add(new(0,i,i*48,48,data));
+            Check(buffer.Overflows==0,"RFCOMM burst stays within the reserve");
+            buffer.SetAutomaticMaximumBufferMs(bt.StartupBuffer,wireless:true);
+            Check(buffer.ConservativePrefillMs==112,"Wi-Fi has its own reserve after a route change");
+        }
+        {
+            var clock=new ManualClock();
+            var buffer=new AudioBuffer(88,clock);
+            buffer.SetAutomaticMaximumBufferMs(88,wireless:true);
+            var render=new float[960];
+            var pcm=new byte[192];
+            for(uint i=0;i<60;i++)buffer.Add(new(0,i,i*48,48,pcm));
+            buffer.Read(render,0,render.Length);
+            Check(buffer.TargetFrames==56*48&&buffer.RenderedFrames==480,"Wi-Fi starts at a shorter prefill than its cap");
+            clock.SetMilliseconds(10);
+            buffer.Read(render,0,render.Length);
+            Check(buffer.TakePeakDepletionMs() is >=9.9 and <=10.1 && buffer.TakePeakDepletionMs()==null,
+                "Wireless low water measurement is per sample window");
+            buffer.Add(new(0,0,0,48,pcm,TimelineId:2));
+            Check(buffer.TakePeakDepletionMs()==null,"A new USB timeline resets wireless pressure");
+            buffer.SetAutomaticMaximumBufferMs(88);
+            Check(buffer.ConservativePrefillMs==72,"Wired automatic reserve is independent");
+        }
+        {
+            var clock=new ManualClock();
+            var buffer=new AudioBuffer(96,clock);
+            buffer.SetAutomaticMaximumBufferMs(96,wireless:true);
+            var render=new float[960];var pcm=new byte[192];
+            void Fill(uint first,uint end){for(uint i=first;i<end;i++)buffer.Add(new(0,i,i*48,48,pcm));}
+            Fill(0,70);
+            for(int i=0;i<7;i++){clock.SetMilliseconds(i*10);buffer.Read(render,0,render.Length);}
+            Check(buffer.OutputUnderruns==1&&buffer.TargetFrames==64*48,"Wireless startup and single stall");
+            Fill(70,128);buffer.Read(render,0,render.Length);
+            Check(buffer.TargetFrames==74*48&&buffer.RenderedFrames==6*480,"Re-prime covers one additional callback");
+            Fill(128,138);buffer.Read(render,0,render.Length);
+            buffer.Read(render,0,render.Length);
+            Check(buffer.TargetFrames==64*48&&buffer.RenderedFrames==8*480&&buffer.Overflows==0,
+                "Wireless rebuffer margin must not permanently inflate the target");
+        }
         foreach(var scenario in new[]{(Capacity:40,Gap:12,Floor:21.5),(Capacity:80,Gap:30,Floor:56d),(Capacity:80,Gap:43,Floor:56d)})
         {
             var clock=new ManualClock();var buffer=new AudioBuffer(scenario.Capacity,clock);float[] output=new float[960];ulong index=0;int nextInput=0;

@@ -28,7 +28,7 @@ static class UdpPortChecks
         foreach(bool capture in new[]{false,true})foreach(bool manual in new[]{false,true})
         {
             int boardPort=manual?FreePort():0,localPort=manual?FreePort():0;
-            await using var board=new PortDevice();await using var control=new ControlSession();await control.ConnectAsync("127.0.0.1",board.Port);
+            await using var board=new PortDevice{LoseFirstProbe=manual};await using var control=new ControlSession();await control.ConnectAsync("127.0.0.1",board.Port);
             if(capture)
             {
                 await using var sender=new MicrophoneSender(control,48000,16,"127.0.0.1",localPort,boardPort:boardPort);await sender.StartAsync();
@@ -45,6 +45,8 @@ static class UdpPortChecks
                 var observed=history.RememberPlayback(new(BoardPlayback:boardPort,SoftwarePlayback:localPort),receiver.Descriptor.SourcePort,receiver.Descriptor.ReceivePort);
                 Check(manual?observed==history:observed.BoardPlayback==board.AudioPort&&observed.SoftwarePlayback==board.ClientPort,"playback history uses successfully negotiated socket endpoints only in automatic mode");
             }
+            Check(board.Probes==(manual?2:1)&&board.Starts==1&&board.Prepares==1,
+                "A lost UDP probe must only repeat the probe, on the same socket and stream");
         }
         await using(var board=new PortDevice{IgnoreManual=true})
         await using(var control=new ControlSession())
@@ -53,6 +55,32 @@ static class UdpPortChecks
             await using var receiver=new AudioReceiver(control,"127.0.0.1",0,boardPort:requested);
             try{await receiver.StartAsync();throw new Exception("ignored manual port accepted");}catch(NotSupportedException){count++;}
         }
+        foreach (bool capture in new[]{false,true})
+        {
+            await using var board=new PortDevice{DropProbes=true};
+            await using var control=new ControlSession();
+            await control.ConnectAsync("127.0.0.1",board.Port);
+            using var cancel=new CancellationTokenSource();
+            if (capture)
+            {
+                await using var sender=new MicrophoneSender(control,48000,16,"127.0.0.1",0,boardPort:0);
+                var starting=sender.StartAsync(cancel.Token);
+                await board.FirstProbe.Task.WaitAsync(TimeSpan.FromSeconds(2));
+                cancel.Cancel();
+                try{await starting;throw new Exception("Canceled microphone probe completed");}
+                catch(OperationCanceledException)when(cancel.IsCancellationRequested){count++;}
+            }
+            else
+            {
+                await using var receiver=new AudioReceiver(control,"127.0.0.1",0,boardPort:0);
+                try{await receiver.StartAsync().WaitAsync(TimeSpan.FromSeconds(5));throw new Exception("Missing probe accepted");}
+                catch(TimeoutException error)when(error.Message.Contains("UDP")){count++;}
+                Check(board.Probes==4,"Playback probe retries must be bounded by one deadline");
+            }
+            await control.RequestAsync("GET_INFO");
+            Check(board.Starts==0&&board.Prepares==1&&board.Stops==1&&control.IsConnected,
+                "An aborted probe must release only its prepared stream and leave control usable");
+        }
         Console.WriteLine(JsonSerializer.Serialize(new{stage="udp_port_checks",checks=count,scope="Real loopback TCP/UDP automatic/manual endpoint negotiation, probe and occupied-port rejection; not W5500 acceptance"}));return count;
     }
     static UdpClient Bind(int port){var u=new UdpClient(AddressFamily.InterNetwork);u.Client.ExclusiveAddressUse=true;u.Client.Bind(new IPEndPoint(IPAddress.Loopback,port));return u;}
@@ -60,10 +88,38 @@ static class UdpPortChecks
     sealed class PortDevice:IAsyncDisposable
     {
         readonly TcpListener tcp=new(IPAddress.Loopback,0);readonly CancellationTokenSource stop=new();readonly Task server;
-        UdpClient? udp;Task? probe;public bool IgnoreManual;public int RequestedPort,ClientPort,ProbePort;
+        UdpClient? udp;Task? probe;public bool IgnoreManual,LoseFirstProbe,DropProbes;public int RequestedPort,ClientPort,ProbePort,Probes,Starts,Prepares,Stops;
+        public TaskCompletionSource FirstProbe {get;}=new(TaskCreationOptions.RunContinuationsAsynchronously);
         public int Port=>((IPEndPoint)tcp.LocalEndpoint).Port;public int AudioPort=>((IPEndPoint)udp!.Client.LocalEndPoint!).Port;
         public PortDevice(){tcp.Start();server=Serve();}
-        async Task EchoProbe(){var p=await udp!.ReceiveAsync(stop.Token);ProbePort=p.RemoteEndPoint.Port;await udp.SendAsync(p.Buffer,p.RemoteEndPoint,stop.Token);}
+        async Task EchoProbe()
+        {
+            var p=await udp!.ReceiveAsync(stop.Token);
+            ProbePort=p.RemoteEndPoint.Port;
+            Probes++;
+            FirstProbe.TrySetResult();
+            if(DropProbes)
+            {
+                while(!stop.IsCancellationRequested)
+                {
+                    await udp.ReceiveAsync(stop.Token);
+                    Interlocked.Increment(ref Probes);
+                }
+                return;
+            }
+            if(LoseFirstProbe)
+            {
+                // A stale echo from the same IP and port must not complete this handshake.
+                var stale=p.Buffer.ToArray();
+                stale[47]^=1;
+                await udp.SendAsync(stale,p.RemoteEndPoint,stop.Token);
+                var retry=await udp.ReceiveAsync(stop.Token);
+                Probes++;
+                if(!retry.RemoteEndPoint.Equals(p.RemoteEndPoint)||!retry.Buffer.AsSpan().SequenceEqual(p.Buffer))
+                    throw new Exception("Probe identity changed during retry");
+            }
+            await udp.SendAsync(p.Buffer,p.RemoteEndPoint,stop.Token);
+        }
         async Task Serve()
         {
             try
@@ -76,11 +132,22 @@ static class UdpPortChecks
                     else if(op=="GET_INFO")data=new{usb_emulation=new{state="RUNNING"},usb=new{generation=1,format=AudioFormat.Pcm16.ToRequest()},capture=new{active=true,generation=1,format=new CaptureFormat(48000,16).ToRequest()}};
                     else if(op is "STREAM_PREPARE" or "CAPTURE_PREPARE")
                     {
+                        Prepares++;
                         var args=req.GetProperty("args");RequestedPort=args.GetProperty("source_port").GetInt32();ClientPort=args.GetProperty("receive_port").GetInt32();
                         udp=Bind(IgnoreManual?0:RequestedPort);if(IgnoreManual&&AudioPort==RequestedPort){udp.Dispose();udp=Bind(0);}probe=EchoProbe();
                         data=new{stream_id=71,epoch=1,session_token="99",source_port=AudioPort,packet_frames=48,format=(object)(op=="STREAM_PREPARE"?AudioFormat.Pcm16.ToRequest():new CaptureFormat(48000,16).ToRequest()),host_active=true,waiting_usb=true,follow_usb=true,fec_mode="none",codec="pcm"};
                     }
-                    else data=new{active=true,generation=1,stream_id=71,epoch=1};
+                    else
+                    {
+                        if(op is "STREAM_START" or "CAPTURE_START")Starts++;
+                        if(op is "STREAM_STOP" or "CAPTURE_STOP")
+                        {
+                            if(req.GetProperty("args").GetProperty("stream_id").GetUInt32()!=71)
+                                throw new Exception("STOP targets the wrong reservation");
+                            Stops++;
+                        }
+                        data=new{active=true,generation=1,stream_id=71,epoch=1};
+                    }
                     await stream.WriteAsync(Wire.Control(2,frame.RequestId,op=="HELLO"?0:++sequence,77,JsonSerializer.SerializeToUtf8Bytes(new{ok=true,code="OK",message="fixture",data})),stop.Token);
                 }
             }

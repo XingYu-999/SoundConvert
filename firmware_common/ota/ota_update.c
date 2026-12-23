@@ -1,8 +1,7 @@
 #include "ota_update.h"
 #include <string.h>
 #include <stdatomic.h>
-#include "board/board_config.h"
-#include "usb/usb_runtime.h"
+#include "ota/ota_platform.h"
 #include "uab_crypto.h"
 #include "uab_indicator.h"
 #include "pico/bootrom.h"
@@ -13,13 +12,13 @@
 #include "uECC.h"
 #include "ota_public_key.h"
 
-#define SLOT_BYTES 0x100000u
 #define FIRST_SLOT 0x2000u
 #define CHUNK_BYTES 2048u
 #define SIGNED_BYTES 48u
 #define HEADER_BYTES (SIGNED_BYTES + 64u)
 #define BUILD_VERSION ((UAB_VERSION_MAJOR << 16) | (UAB_VERSION_MINOR << 8) | UAB_VERSION_PATCH)
-_Static_assert(FIRST_SLOT + 2 * SLOT_BYTES <= UAB_FLASH_BYTES - 16384, "OTA overlaps persistent data");
+_Static_assert(FIRST_SLOT + 2 * SLOT_BYTES <= OTA_STORAGE_END, "OTA overlaps persistent data");
+_Static_assert(SLOT_BYTES % FLASH_SECTOR_SIZE == 0, "OTA slots must align to erase sectors");
 _Static_assert(FLASH_SECTOR_SIZE == 2 * CHUNK_BYTES, "Chunks must divide erase sectors");
 _Static_assert(uECC_BYTES == 32 && uECC_CURVE == uECC_secp256r1, "OTA signature must use P-256");
 
@@ -138,7 +137,7 @@ const char *ota_begin_signed(unsigned socket, const char *header_hex, uint64_t n
     int active = ota_inspect_slot(&layout);
     if (active < 0) return "OTA_LAYOUT";
     uint8_t header[HEADER_BYTES], digest[32];
-    if (!decode(header_hex, header, sizeof(header)) || memcmp(header, "SCF1WIFI", 8)) return "OTA_MODEL";
+    if (!decode(header_hex, header, sizeof(header)) || memcmp(header, OTA_MAGIC, 8)) return "OTA_MODEL";
     uint32_t length, version;
     memcpy(&length, header + 8, 4);
     memcpy(&version, header + 12, 4);
@@ -147,7 +146,7 @@ const char *ota_begin_signed(unsigned socket, const char *header_hex, uint64_t n
     uab_sha256(header, SIGNED_BYTES, digest);
     if (!uECC_verify(ota_public_key, digest, header + SIGNED_BYTES)) return "OTA_SIGNATURE";
     if (!usb_runtime_pause_for_flash()) return "OTA_USB_BUSY";
-    flash_devinfo_set_cs_size(0, FLASH_DEVINFO_SIZE_16M);
+    flash_devinfo_set_cs_size(0, OTA_FLASH_SIZE);
     owner = (int)socket;
     uab_indicator_set_flashing(true);
     slot_offset = FIRST_SLOT + (1u - (unsigned)active) * SLOT_BYTES;

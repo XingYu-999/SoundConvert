@@ -1,5 +1,13 @@
 # Windows 托盘与窗口回归检查
 
+从仓库根目录运行以下命令，可在独立配置目录中检查自绘标题栏、Windows 拖动区域、双击、按钮、主题与 DSP 滑块，并导出界面截图。首次检查请使用新的报告目录。
+
+```powershell
+dotnet run --project SoundConvertClient/WindowChecks -c Release -- artifacts/appearance --appearance
+```
+
+实板播放检查的命令格式为 `dotnet run --project SoundConvertClient/WindowChecks -c Release -- <报告目录> --wired-playback <本机 IPv4> <开发板 IPv4> <设备 ID>`。仅在目标板空闲、USB 接本机、支持 48 kHz / 24 位且本机连接独立耳机时使用。检查使用隔离配置启动真实后台，向已核实序列号的 USB 声卡发送测试音，本地监听静音并限制增益为零。它会保存播放统计和界面截图，不刷写固件。
+
 无线控制回归可追加参数 `--wireless-control`。它在同一回环网卡依次连接有线、无线、有线三个 TCP 会话，验证正式设备页按能力切换、开发板 Wi-Fi 搜索、电脑 SSID 自动匹配、首次输入密码和跟随开关。
 
 在 Windows 桌面会话中，从仓库根目录运行：

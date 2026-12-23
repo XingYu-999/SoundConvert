@@ -67,9 +67,14 @@ public sealed class ControlSession : IAsyncDisposable
         requests = Enumerable.Range(0, traces.Length).Select(i => Volatile.Read(ref traces[i])).Where(x => x is not null).OrderBy(x => x!.EnqueuedTimestamp).ToArray() };
     public Task<JsonElement> RequestAsync(string op, object? args = null, string? revision = null, CancellationToken ct = default) =>
         ScheduleTracedAsync(op, args, revision, ct, null, 0);
+    // Playback and capture share one ordered TCP stream. A local stop may
+    // cancel queued work, but an issued request must consume its whole reply
+    // before STOP or the other direction's next request can use the stream.
+    internal Task<JsonElement> RequestAudioAsync(string op, object? args = null, CancellationToken ct = default) =>
+        ScheduleTracedAsync(op, args, null, ct, null, 0, drainResponse: true);
     public Task<JsonElement> RequestGuardedAsync(string op, object? args, Func<bool> canSend, long deadlineTimestamp, CancellationToken ct = default) =>
         ScheduleTracedAsync(op, args, null, ct, canSend, deadlineTimestamp);
-    async Task<JsonElement> ScheduleTracedAsync(string op, object? args, string? revision, CancellationToken ct, Func<bool>? canSend, long deadlineTimestamp)
+    async Task<JsonElement> ScheduleTracedAsync(string op, object? args, string? revision, CancellationToken ct, Func<bool>? canSend, long deadlineTimestamp, bool drainResponse = false)
     {
         if(FirmwareMaintenanceOnly && op is not ("GET_INFO" or "GET_FIRMWARE_VERSION" or "OTA_INFO" or "OTA_BEGIN" or "OTA_RESTORE" or "OTA_WRITE" or "OTA_FINISH"))
             throw new InvalidOperationException("固件版本不兼容，此连接仅用于固件维护。");
@@ -83,7 +88,14 @@ public sealed class ControlSession : IAsyncDisposable
         ct = linked.Token;
         try
         {
-            return await scheduler.ScheduleAsync(op, token => canSend is null || canSend() ? RequestCoreAsync(op, args, revision, token, Record) : Task.FromException<JsonElement>(new InvalidOperationException("设备会话或 USB 状态已改变，操作未发送。")), ct, deadlineTimestamp).ConfigureAwait(false);
+            return await scheduler.ScheduleAsync(op, token =>
+            {
+                if (canSend is not null && !canSend()) throw new InvalidOperationException("设备会话或 USB 状态已改变，操作未发送。");
+                token.ThrowIfCancellationRequested();
+                // RequestCoreAsync still enforces the network timeout. Session
+                // disposal closes the transport even while draining a response.
+                return RequestCoreAsync(op, args, revision, drainResponse ? CancellationToken.None : token, Record);
+            }, ct, deadlineTimestamp).ConfigureAwait(false);
         }
         catch (Exception error) { if (!recorded) Record(0, 0, 0, "NotSent", error.Message); throw; }
     }
@@ -150,7 +162,9 @@ public sealed partial class AudioReceiver : IAsyncDisposable
     int repairBufferMs, sendIntervalMs;
     public int SendIntervalMs => Volatile.Read(ref sendIntervalMs);
     public long RepairExpirations => wirelessRepair?.Expirations ?? 0;
-    public long RepairRequests => wirelessRepair?.Requests ?? 0;
+    public long RepairRequests => (wirelessRepair?.Requests ?? 0)+Interlocked.Read(ref wiredRepairRequests);
+    readonly byte[] wiredNack=new byte[28];
+    long wiredRepairRequests, wiredRepairErrors, lastWiredRequest;
     public void SetPlaybackBufferMs(int ms){Volatile.Write(ref repairBufferMs,ms);wirelessRepair?.SetBufferMs(ms);}
     public async Task SetSendIntervalAsync(int ms,CancellationToken ct=default)
     {
@@ -160,7 +174,7 @@ public sealed partial class AudioReceiver : IAsyncDisposable
         {
             var active=Descriptor;
             if(active is null)throw new InvalidOperationException("尚未协商播放流。");
-            var reply=await control.RequestAsync("SET_SEND_INTERVAL",new{stream_id=active.StreamId,send_interval_ms=ms},ct:ct).ConfigureAwait(false);
+            var reply=await control.RequestAudioAsync("SET_SEND_INTERVAL",new{stream_id=active.StreamId,send_interval_ms=ms},ct:ct).ConfigureAwait(false);
             if(reply.GetProperty("send_interval_ms").GetInt32()!=ms)throw new InvalidDataException("发送间隔未确认。");
             Volatile.Write(ref sendIntervalMs,ms);
         }
@@ -173,7 +187,11 @@ public sealed partial class AudioReceiver : IAsyncDisposable
     readonly SequenceGapEvent?[] gapEvents=new SequenceGapEvent[32];long gapEventCount;
     readonly long createdAt=System.Diagnostics.Stopwatch.GetTimestamp();
     object[] GapSnapshot()=>gapEvents.Select(x=>(object?)x).Where(x=>x is not null).Cast<object>().ToArray();
-    readonly UdpClient udp; readonly ControlSession control; readonly CancellationTokenSource stop = new();
+    readonly UdpClient? udpSocket;
+    UdpClient udp => udpSocket ?? throw new InvalidOperationException("Bluetooth playback has no UDP socket.");
+    readonly Stream? bluetooth;
+    public bool IsBluetooth => bluetooth is not null;
+    readonly ControlSession control; readonly CancellationTokenSource stop = new();
     readonly AudioFec fec=new();readonly bool requestFec;readonly AudioTransportCodec requestedCodec;readonly int sbcBitpool;readonly int receiveBufferBytes,diagnosticDropEvery;
     long transportBytes,decodedPcmBytes;readonly AudioTiming decodeTiming=new();
     long injectedLossPackets;
@@ -181,17 +199,28 @@ public sealed partial class AudioReceiver : IAsyncDisposable
     readonly SemaphoreSlim recoverySignal = new(0, 1);
     Task? loop, keepalive;
     StreamDescriptor? descriptor;
+    uint? preparedStreamId;
+    int disposed;
     TaskCompletionSource? probeReceived;
     byte[]? pendingProbe;
     uint generation;
     volatile bool recovering;
     bool haveSequence;
     uint highestSequence;
-    long lastAudioTimestamp, recoveryOrigin;
+    long lastAudioTimestamp, recoveryOrigin, lastStreamConfirmation;
     public StreamDescriptor? Descriptor => Volatile.Read(ref descriptor);
     public string? Fault { get; private set; }
     public bool Ended { get; private set; }
     public bool IsRecovering => recovering;
+    public bool HasRecentStreamConfirmation
+    {
+        get
+        {
+            long timestamp = Interlocked.Read(ref lastStreamConfirmation);
+            return timestamp != 0 && !recovering && !Ended && Fault is null && control.IsConnected &&
+                !stop.IsCancellationRequested && System.Diagnostics.Stopwatch.GetElapsedTime(timestamp).TotalSeconds < 2;
+        }
+    }
     public double? LastAudioAgeMs
     {
         get
@@ -211,19 +240,27 @@ public sealed partial class AudioReceiver : IAsyncDisposable
     public event Action<AudioPacket>? Packet;
     public event Action<AudioFormat>? FormatChanged;
     readonly int? requestedBoardPort;
-    public AudioReceiver(ControlSession control, string local = "0.0.0.0", int port = 49162,bool requestFec=false,int diagnosticDropEvery=0,AudioTransportCodec codec=AudioTransportCodec.Pcm,bool observeClock=false,int? boardPort=null,int sbcBitpool=SbcDecoder.DefaultBitpool,int playbackBufferMs=40,bool timedPcm=false,int sendIntervalMs=0,bool indexedPlayback=false) {
+    public AudioReceiver(ControlSession control, string local = "0.0.0.0", int port = 49162,bool requestFec=false,int diagnosticDropEvery=0,AudioTransportCodec codec=AudioTransportCodec.Pcm,bool observeClock=false,int? boardPort=null,int sbcBitpool=SbcDecoder.DefaultBitpool,int playbackBufferMs=40,bool timedPcm=false,int sendIntervalMs=0,bool indexedPlayback=false,Stream? bluetoothAudio=null) {
         this.indexedPlayback=indexedPlayback;
         if(sendIntervalMs is <0 or >12 || timedPcm && sendIntervalMs!=0)throw new ArgumentOutOfRangeException(nameof(sendIntervalMs));
         this.sendIntervalMs=sendIntervalMs;
         if(timedPcm && (codec!=AudioTransportCodec.Pcm || requestFec))throw new ArgumentException("2 ms timed playback requires PCM without XOR parity.", nameof(timedPcm));
-        requestTimedPcm=timedPcm;repairBufferMs=playbackBufferMs;if(sbcBitpool is < SbcDecoder.MinBitpool or > SbcDecoder.MaxBitpool)throw new ArgumentOutOfRangeException(nameof(sbcBitpool));this.sbcBitpool=sbcBitpool; UdpPortSettings.ValidatePort(port);if(boardPort is {} bp)UdpPortSettings.ValidatePort(bp);requestedBoardPort=boardPort;if(!Enum.IsDefined(codec))throw new ArgumentOutOfRangeException(nameof(codec));requestedCodec=codec;if(diagnosticDropEvery!=0&&(!requestFec||diagnosticDropEvery<8||diagnosticDropEvery%4!=0))throw new ArgumentException("Diagnostic loss requires XOR FEC and an aligned period >=8");this.control = control;this.requestFec=requestFec;this.diagnosticDropEvery=diagnosticDropEvery;this.observeClock=observeClock; udp = new UdpClient(AddressFamily.InterNetwork);try{udp.Client.ExclusiveAddressUse=true;udp.Client.Bind(new IPEndPoint(IPAddress.Parse(local),port));udp.Client.ReceiveBufferSize=1048576;receiveBufferBytes=udp.Client.ReceiveBufferSize;}catch{udp.Dispose();throw;} }
+        requestTimedPcm=timedPcm;repairBufferMs=playbackBufferMs;if(sbcBitpool is < SbcDecoder.MinBitpool or > SbcDecoder.MaxBitpool)throw new ArgumentOutOfRangeException(nameof(sbcBitpool));this.sbcBitpool=sbcBitpool; UdpPortSettings.ValidatePort(port);if(boardPort is {} bp)UdpPortSettings.ValidatePort(bp);requestedBoardPort=boardPort;if(!Enum.IsDefined(codec))throw new ArgumentOutOfRangeException(nameof(codec));requestedCodec=codec;if(diagnosticDropEvery!=0&&(!requestFec||diagnosticDropEvery<8||diagnosticDropEvery%4!=0))throw new ArgumentException("Diagnostic loss requires XOR FEC and an aligned period >=8");this.control = control;this.requestFec=requestFec;this.diagnosticDropEvery=diagnosticDropEvery;this.observeClock=observeClock;
+        if (bluetoothAudio is not null)
+        {
+            if(codec!=AudioTransportCodec.Sbc || requestFec || observeClock || sendIntervalMs!=0 || timedPcm)
+                throw new ArgumentException("蓝牙播放需要 SBC，不能同时启用 UDP 纠错、时钟观测或定时发送。");
+            bluetooth=bluetoothAudio;
+            return;
+        }
+        udpSocket = new UdpClient(AddressFamily.InterNetwork);try{udp.Client.ExclusiveAddressUse=true;udp.Client.Bind(new IPEndPoint(IPAddress.Parse(local),port));udp.Client.ReceiveBufferSize=1048576;receiveBufferBytes=udp.Client.ReceiveBufferSize;}catch{udp.Dispose();throw;} }
     public async Task StartAsync(CancellationToken ct = default)
     {
         if (loop is not null) throw new InvalidOperationException("Audio receiver already started.");
-        wifiPlaybackMode = WifiPlaybackMode.TryEnable(control.NetworkInterfaceAddress);
+        if (!IsBluetooth) wifiPlaybackMode = WifiPlaybackMode.TryEnable(control.NetworkInterfaceAddress);
         // Socket continuations on the shared pool can stall behind unrelated
         // work. Keep the single PROBE/audio owner on a blocking receive thread.
-        udp.Client.ReceiveTimeout=100;
+        if (!IsBluetooth) udp.Client.ReceiveTimeout=100;
         var completed=new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);loop=completed.Task;
         receiveThread=new Thread(()=>{try{ReceiveLoop();}finally{completed.TrySetResult();}}){IsBackground=true,Name="UAB audio receive"};
         if(OperatingSystem.IsWindows())receiveThread.Priority=ThreadPriority.AboveNormal;
@@ -250,7 +287,7 @@ public sealed partial class AudioReceiver : IAsyncDisposable
         try
         {
             recovering = true; State = "NEGOTIATING";
-            var info = await control.RequestAsync("GET_INFO", ct: ct).ConfigureAwait(false);
+            var info = await control.RequestAudioAsync("GET_INFO", ct: ct).ConfigureAwait(false);
             if (!UsbRunning(info))
             {
                 string? state = info.GetProperty("usb_emulation").GetProperty("state").GetString();
@@ -258,7 +295,7 @@ public sealed partial class AudioReceiver : IAsyncDisposable
                     "USB emulation state: " + state);
             }
             AudioFormat requested = InfoFormat(info); uint observedGeneration = InfoGeneration(info);
-            int port = ((IPEndPoint)udp.Client.LocalEndPoint!).Port;
+            int port = IsBluetooth ? 0 : ((IPEndPoint)udp.Client.LocalEndPoint!).Port;
             if (requestedCodec == AudioTransportCodec.Sbc && !SbcDecoder.Supports(requested.SampleRate))
                 throw new DeviceException("SBC_RATE_UNSUPPORTED","SBC 需要 44.1 或 48 kHz 的 USB 播放格式，请调整 USB 主机采样率或选择其他传输编码。");
             var args = new Dictionary<string,object?>
@@ -268,7 +305,8 @@ public sealed partial class AudioReceiver : IAsyncDisposable
                 ["follow_usb"]=true, ["fec_mode"]=requestFec ? "xor4" : "none", ["codec"]=requestedCodec.WireName()
             };
             if (requestedCodec == AudioTransportCodec.Sbc) args["sbc_bitpool"]=sbcBitpool;
-            bool offerBundle = !requestFec && info.TryGetProperty("model", out var model) && model.GetString() == "RP2350B-Plus-W";
+            if (IsBluetooth) args["rfcomm_audio_v1"]=true;
+            bool offerBundle = !IsBluetooth && !requestFec && info.TryGetProperty("model", out var model) && model.GetString() == "RP2350B-Plus-W";
             if (requestTimedPcm)
             {
                 if (!offerBundle) throw new NotSupportedException("2 ms PCM 定时发送需要无线板。");
@@ -276,7 +314,16 @@ public sealed partial class AudioReceiver : IAsyncDisposable
             }
             if (SendIntervalMs>0) args["send_interval_ms"]=SendIntervalMs;
             if (offerBundle) { args["audio_bundle_v1"] = true; args["audio_repair_v1"] = true; }
-            var prepared = await control.RequestAsync("STREAM_PREPARE",args,ct:ct).ConfigureAwait(false);
+            bool offerWiredRepair=indexedPlayback && !IsBluetooth && !requestFec && requestedCodec!=AudioTransportCodec.Sbc &&
+                info.TryGetProperty("model",out var wiredModel) && wiredModel.GetString()==FirmwareBoard.Wired.Model;
+            if(offerWiredRepair)args["wired_repair_v1"]=true;
+            var prepared = IsBluetooth
+                ? await BluetoothAudioFrames.PrepareAsync(control,"STREAM_PREPARE",args,ct).ConfigureAwait(false)
+                : await control.RequestAudioAsync("STREAM_PREPARE",args,ct:ct).ConfigureAwait(false);
+            // PREPARE reserves a board socket even when later validation or
+            // the UDP exchange fails. Dispose must stop that exact reservation.
+            uint streamId = Wire.JsonUInt32(prepared.GetProperty("stream_id"));
+            preparedStreamId = streamId;
             if((prepared.TryGetProperty("send_interval_ms",out var interval)?interval.GetInt32():0)!=SendIntervalMs)
                 throw new NotSupportedException("固件未确认所选定时发送间隔，请更新固件。");
             AudioFormat actual = AudioFormat.FromJson(prepared.GetProperty("format"));
@@ -288,28 +335,33 @@ public sealed partial class AudioReceiver : IAsyncDisposable
                 !pool.TryGetInt32(out int acceptedPool) || acceptedPool != sbcBitpool))
                 throw new InvalidDataException("开发板未确认所选 SBC bitpool。");
             if (packetFrames != requestedCodec.PacketFrames(actual)) throw new InvalidDataException("Unsupported negotiated packet duration.");
-            var next = new StreamDescriptor(Wire.JsonUInt32(prepared.GetProperty("stream_id")), Wire.JsonUInt32(prepared.GetProperty("epoch")),
+            var next = new StreamDescriptor(streamId, Wire.JsonUInt32(prepared.GetProperty("epoch")),
                 ulong.Parse(prepared.GetProperty("session_token").GetString()!), prepared.GetProperty("source_port").GetInt32(), port, actual, packetFrames,
                 prepared.TryGetProperty("follow_usb", out var follow) && follow.ValueKind == JsonValueKind.True,
                 prepared.TryGetProperty("fec_mode",out var fecMode)&&fecMode.GetString()=="xor4",
                 requestedCodec,sbcBitpool) {
                     TimedPcm = prepared.TryGetProperty("timed_pcm_2ms",out var timed) && timed.ValueKind == JsonValueKind.True,
                     BundleEnabled = offerBundle && prepared.TryGetProperty("audio_bundle_v1", out var bundle) && bundle.ValueKind == JsonValueKind.True,
-                    RepairEnabled = offerBundle && prepared.TryGetProperty("audio_repair_v1", out var repair) && repair.ValueKind == JsonValueKind.True
+                    RepairEnabled = offerBundle && prepared.TryGetProperty("audio_repair_v1", out var repair) && repair.ValueKind == JsonValueKind.True,
+                    WiredRepairEnabled = offerWiredRepair && prepared.TryGetProperty("wired_repair_v1",out var wiredRepair) && wiredRepair.ValueKind==JsonValueKind.True
                 };
             if (next.TimedPcm != requestTimedPcm || requestTimedPcm && (!next.BundleEnabled || next.FecEnabled))
                 throw new NotSupportedException("板卡未确认所选发送方式，请核对无线固件版本。");
             if(requestFec&&!next.FecEnabled)throw new NotSupportedException("开发板不支持网络纠错，请更新配套固件或关闭网络纠错。");
-            if (next.SourcePort is < 1 or > 65535) throw new InvalidDataException("Invalid source port.");
+            bool confirmedBt=prepared.TryGetProperty("rfcomm_audio_v1", out var bt) && bt.ValueKind==JsonValueKind.True;
+            if (confirmedBt!=IsBluetooth || (IsBluetooth ? next.SourcePort!=0 : next.SourcePort is < 1 or > 65535))
+                throw new InvalidDataException("开发板未确认所选音频通道。");
             if (requestedBoardPort is > 0 && next.SourcePort != requestedBoardPort) throw new NotSupportedException("开发板未确认指定的播放 UDP 端口，请更新配套固件。");
             var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             byte[] probe = AudioCodec.Probe(next);
             Volatile.Write(ref pendingProbe, probe); Volatile.Write(ref probeReceived, completion); Volatile.Write(ref descriptor, next);
-            var remote = new IPEndPoint(IPAddress.Parse(control.Address), next.SourcePort);
-            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct, stop.Token); deadline.CancelAfter(3000);
-            await udp.SendAsync(probe, remote, deadline.Token).ConfigureAwait(false);
-            await completion.Task.WaitAsync(deadline.Token).ConfigureAwait(false);
-            await control.RequestAsync("STREAM_START", new { stream_id = next.StreamId, epoch = next.Epoch }, ct: deadline.Token).ConfigureAwait(false);
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, stop.Token);
+            if (bluetooth is not null)
+                await BluetoothAudioFrames.ProbeAsync(bluetooth,probe,completion.Task,linked.Token).ConfigureAwait(false);
+            else
+                await AudioProbe.VerifyAsync(udp, new IPEndPoint(IPAddress.Parse(control.Address), next.SourcePort), probe, linked.Token, completion.Task).ConfigureAwait(false);
+            await control.RequestAudioAsync("STREAM_START", new { stream_id = next.StreamId, epoch = next.Epoch }, ct: linked.Token).ConfigureAwait(false);
+            Interlocked.Exchange(ref lastStreamConfirmation, System.Diagnostics.Stopwatch.GetTimestamp());
             generation = observedGeneration; haveSequence = false; Ended = false;
             State = "WAITING_USB"; // Only receipt of a current-epoch audio packet establishes RUNNING.
             recovering = false; FormatChanged?.Invoke(actual);
@@ -333,10 +385,15 @@ public sealed partial class AudioReceiver : IAsyncDisposable
         using var scheduling=new AudioReceiveScheduling();
         receiveThreadId=Environment.CurrentManagedThreadId;receiveMmcss=scheduling.Registered;receiveMmcssError=scheduling.Error;
         lastGcPauseTicks=GC.GetTotalPauseDuration().Ticks;lastGc0=GC.CollectionCount(0);lastGc1=GC.CollectionCount(1);lastGc2=GC.CollectionCount(2);
-        var sbc = new SbcReceiveQueue(PublishDecoded);
+        var sbc = new SbcReceiveQueue(PublishDecoded,ordered:IsBluetooth);
         long previousProcessingTicks=0,previousProcessingEnded=0;
         try
         {
+            if (bluetooth is not null)
+            {
+                ReceiveBluetooth(bluetooth, sbc);
+                return;
+            }
             var receiveBuffer = new byte[65536];
             var sender = new SocketAddress(AddressFamily.InterNetwork);
             IPAddress boardAddress = IPAddress.Parse(control.Address);
@@ -417,7 +474,7 @@ public sealed partial class AudioReceiver : IAsyncDisposable
                         if (active.RepairEnabled) repairQueue.Push(raw,active);
                         else DeliverBundle(raw);
                     }
-                    else ProcessAudioPacket(raw, active, sbc);
+                    else ProcessAudioPacket(raw, active, sbc,repairEndpoint);
                 }
                 catch (InvalidDataException) { Interlocked.Increment(ref Invalid); }
                 finally
@@ -431,37 +488,94 @@ public sealed partial class AudioReceiver : IAsyncDisposable
         catch (OperationCanceledException) { }
         catch (ObjectDisposedException) when (stop.IsCancellationRequested) { }
         catch (SocketException) when (stop.IsCancellationRequested) { }
+        catch (IOException) when (stop.IsCancellationRequested) { }
         catch (Exception error) { Fault = error.Message; State = "FAULT"; stop.Cancel(); }
     }
-    void ProcessAudioPacket(ReadOnlySpan<byte> raw, StreamDescriptor active, SbcReceiveQueue sbc)
+    void ReceiveBluetooth(Stream channel, SbcReceiveQueue sbc)
+    {
+        var reader=new BluetoothAudioFrames();
+        while(!stop.IsCancellationRequested)
+        {
+            var packet=reader.Read(channel);
+            if(Volatile.Read(ref pendingProbe) is {} probe && packet.SequenceEqual(probe))
+            {
+                Volatile.Read(ref probeReceived)?.TrySetResult();
+                continue;
+            }
+            var active=Descriptor;
+            if(active is null || recovering){Interlocked.Increment(ref StalePackets);continue;}
+            long now=System.Diagnostics.Stopwatch.GetTimestamp();
+            if(lastDatagramAt!=0 && now-lastDatagramAt>maximumDeliveryGapTicks)
+                Interlocked.Exchange(ref maximumDeliveryGapTicks,now-lastDatagramAt);
+            lastDatagramAt=now;
+            Interlocked.Increment(ref Received);
+            try { ProcessAudioPacket(packet,active,sbc); }
+            catch(InvalidDataException){Interlocked.Increment(ref Invalid);}
+        }
+    }
+    // Send a bounded request from the same verified UDP endpoint. The indexed
+    // PCM ring accepts later packets immediately and can fill a hole until
+    // the render deadline. A failed request must never stop live audio.
+    void RequestWiredRepair(StreamDescriptor stream,IPEndPoint endpoint,uint sequence,int missing)
+    {
+        long now=System.Diagnostics.Stopwatch.GetTimestamp();
+        if(lastWiredRequest!=0 && System.Diagnostics.Stopwatch.GetElapsedTime(lastWiredRequest,now).TotalMilliseconds<8)return;
+        lastWiredRequest=now;
+        "UABR"u8.CopyTo(wiredNack);
+        wiredNack[4]=1;
+        wiredNack[5]=(byte)Math.Min(missing,12);
+        Wire.Write32(wiredNack,8,stream.StreamId);
+        Wire.Write32(wiredNack,12,stream.Epoch);
+        Wire.Write32(wiredNack,16,unchecked(sequence-wiredNack[5]));
+        Wire.Write64(wiredNack,20,stream.Token);
+        try{
+            udp.Send(wiredNack,wiredNack.Length,endpoint);
+            Interlocked.Increment(ref wiredRepairRequests);
+        }
+        catch(SocketException){Interlocked.Increment(ref wiredRepairErrors);}
+    }
+    void ProcessAudioPacket(ReadOnlySpan<byte> raw, StreamDescriptor active, SbcReceiveQueue sbc,IPEndPoint? endpoint=null)
     {
         // Explicit bench-only erasure, before FEC. It is disabled in normal playback and reported separately.
-        bool parity=AudioFec.IsParity(raw);byte[]? repair=null;
+        bool parity=AudioFec.IsParity(raw);AudioPacket? repair=null;
         long decodeAt=System.Diagnostics.Stopwatch.GetTimestamp();
         AudioPacket? primary=parity?null:AudioCodec.Parse(raw,active,deferSbc:true);
         if(diagnosticDropEvery>0 && primary is { Flags: 0 } && primary.Sequence%(uint)diagnosticDropEvery==1){Interlocked.Increment(ref injectedLossPackets);return;}
         if(primary is not null){if(primary.SbcFrame is null)decodeTiming.Record(System.Diagnostics.Stopwatch.GetTimestamp()-decodeAt);Interlocked.Add(ref transportBytes,raw.Length);Interlocked.Add(ref decodedPcmBytes,primary.Frames*primary.Format.BytesPerFrame);}
         // FEC retains source bytes across receives. Packet.Pcm already
         // owns its decoded samples, including when a subscriber keeps it.
-        if(active.FecEnabled)repair=fec.ObserveValidated(raw.ToArray(),active);
+        if(active.FecEnabled)
+        {
+            try { repair=fec.ObserveValidated(raw,active); }
+            // Early parity may prove corrupt only when the third primary
+            // arrives. It must not discard that already validated primary.
+            catch (InvalidDataException) when (primary is not null) { Interlocked.Increment(ref Invalid); }
+        }
         else if(parity)throw new InvalidDataException("Unnegotiated FEC packet");
+        // A reconstructed packet has already been decoded and checked against
+        // the same epoch as the datagram that completed its group.
+        uint epoch = Wire.Read32(raw,12);
         for(int pass=0;pass<2;pass++)
         {
-            if(pass==0 ? parity : repair is null)continue;
-            ReadOnlySpan<byte> datagram=pass==0 ? raw : repair;
-            var packet = pass==0?primary!:AudioCodec.Parse(datagram, active,deferSbc:true);
+            var packet = pass==0 ? primary : repair;
+            if (packet is null) continue;
             if ((packet.Flags & 4) != 0) { Ended = true; MarkRecovery("end_packet", true); continue; }
             if ((packet.Flags & 8) != 0) continue;
-            if (active.FollowUsb && Wire.Read32(datagram, 12) != active.Epoch)
+            bool timelineChanged=active.FollowUsb && epoch!=active.Epoch;
+            if (timelineChanged)
             {
-                generation = Wire.Read32(datagram, 12);
-                Volatile.Write(ref descriptor, active with { Epoch = generation, NegotiatedFormat = packet.Format, PacketFrames = active.Codec.PacketFrames(packet.Format) });
+                generation = epoch;
+                bool formatChanged = packet.Format != active.Format;
+                active = active with { Epoch = generation, NegotiatedFormat = packet.Format, PacketFrames = active.Codec.PacketFrames(packet.Format) };
+                Volatile.Write(ref descriptor, active);
                 Interlocked.Increment(ref UsbTimelineChanges);
-                if (packet.Format != active.Format) FormatChanged?.Invoke(packet.Format);
+                if (formatChanged) FormatChanged?.Invoke(packet.Format);
             }
             if (haveSequence)
             {
                 int distance = unchecked((int)(packet.Sequence - highestSequence));
+                if(distance>1 && active.WiredRepairEnabled && !timelineChanged && endpoint!=null && packet.Flags==0)
+                    RequestWiredRepair(active,endpoint,packet.Sequence,distance-1);
                 if (distance > 1){Interlocked.Add(ref SequenceGapPackets, distance - 1);long slot=Interlocked.Increment(ref gapEventCount)-1;Volatile.Write(ref gapEvents[(int)(slot%gapEvents.Length)],new SequenceGapEvent(unchecked(highestSequence+1),(uint)(distance-1),packet.Sequence,packet.SampleIndex,System.Diagnostics.Stopwatch.GetElapsedTime(createdAt).TotalMilliseconds));}
                 if (distance <= 0) Interlocked.Increment(ref ReorderedPackets);
                 else highestSequence = packet.Sequence;
@@ -498,7 +612,7 @@ public sealed partial class AudioReceiver : IAsyncDisposable
     }
     async Task KeepAlive()
     {
-        int failures = 0;
+        int failures = 0, silenceIntervalMs = 100;
         long nextKeepalive = System.Diagnostics.Stopwatch.GetTimestamp() + System.Diagnostics.Stopwatch.Frequency;
         long nextSilenceProbe = 0, lastObservedAudio = 0;
         try
@@ -507,10 +621,10 @@ public sealed partial class AudioReceiver : IAsyncDisposable
             {
                 await recoverySignal.WaitAsync(TimeSpan.FromMilliseconds(10), stop.Token).ConfigureAwait(false);
                 long now = System.Diagnostics.Stopwatch.GetTimestamp(), lastAudio = Interlocked.Read(ref lastAudioTimestamp);
-                if (lastAudio != lastObservedAudio) { lastObservedAudio = lastAudio; nextSilenceProbe = 0; }
-                bool silenceProbe = !recovering && State == "RUNNING" && lastAudio != 0 && udp.Available == 0 &&
+                if (lastAudio != lastObservedAudio) { lastObservedAudio = lastAudio; nextSilenceProbe = 0; silenceIntervalMs = 100; }
+                bool silenceProbe = !IsBluetooth && !recovering && State == "RUNNING" && lastAudio != 0 &&
                     now >= nextSilenceProbe && System.Diagnostics.Stopwatch.GetElapsedTime(lastAudio, now).TotalMilliseconds >=
-                    (Descriptor?.RepairEnabled == true ? Math.Max(100,repairBufferMs) : 40);
+                    (Descriptor?.RepairEnabled == true ? Math.Max(100,repairBufferMs) : 40) && udp.Available == 0;
                 if (!recovering && !silenceProbe && now < nextKeepalive) continue;
                 try
                 {
@@ -521,11 +635,19 @@ public sealed partial class AudioReceiver : IAsyncDisposable
                     else
                     {
                         if (silenceProbe) Interlocked.Increment(ref SilenceProbes);
-                        await control.RequestAsync("STREAM_KEEPALIVE", new { stream_id = Descriptor!.StreamId }, ct: stop.Token).ConfigureAwait(false);
+                        await control.RequestAudioAsync("STREAM_KEEPALIVE", new { stream_id = Descriptor!.StreamId }, ct: stop.Token).ConfigureAwait(false);
+                        Interlocked.Exchange(ref lastStreamConfirmation, System.Diagnostics.Stopwatch.GetTimestamp());
                         // A delayed Wi-Fi/UDP burst does not invalidate an otherwise live
                         // stream. Preserve its epoch and buffer instead of calling PREPARE.
-                        if (silenceProbe) Interlocked.Increment(ref ValidStreamGapProbes);
-                        nextSilenceProbe = System.Diagnostics.Stopwatch.GetTimestamp() + System.Diagnostics.Stopwatch.Frequency / 10;
+                        if (silenceProbe)
+                        {
+                            Interlocked.Increment(ref ValidStreamGapProbes);
+                            // Back off only during one uninterrupted, confirmed
+                            // pause. New audio re-arms the fast gap check above.
+                            nextSilenceProbe = System.Diagnostics.Stopwatch.GetTimestamp() +
+                                System.Diagnostics.Stopwatch.Frequency * silenceIntervalMs / 1000;
+                            silenceIntervalMs = Math.Min(1000, silenceIntervalMs * 2);
+                        }
                     }
                     failures = 0;
                     nextKeepalive = System.Diagnostics.Stopwatch.GetTimestamp() + System.Diagnostics.Stopwatch.Frequency;
@@ -548,17 +670,19 @@ public sealed partial class AudioReceiver : IAsyncDisposable
                 { if (silenceProbe && error.Code == "STREAM_NOT_FOUND") FastRecoveries++; MarkRecovery(error.Code, false); if (++failures > 10) throw; if (error.Code != "STREAM_NOT_FOUND") await Task.Delay(100, stop.Token).ConfigureAwait(false); }
             }
         }
-        catch (OperationCanceledException) { }
+        catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
         catch (ObjectDisposedException) when (stop.IsCancellationRequested) { }
         catch (Exception error) { Fault = error.Message; State = "FAULT"; stop.Cancel(); }
     }
     public object Statistics() => new { state = State, ended = Ended, recovering, fault = Fault, format = Descriptor?.Format, source_generation = generation,stream_id=Descriptor?.StreamId,epoch=Descriptor?.Epoch,
         timed_pcm_2ms=Descriptor?.TimedPcm??false,send_interval_ms=SendIntervalMs,
         audio_bundle_v1=Descriptor?.BundleEnabled??false, wifi_media_streaming=wifiPlaybackMode is not null,
-        audio_repair_v1=Descriptor?.RepairEnabled??false,repair_requests=wirelessRepair?.Requests??0,
+        audio_repair_v1=Descriptor?.RepairEnabled??false,repair_requests=RepairRequests,
+        wired_repair_v1=Descriptor?.WiredRepairEnabled??false,wired_repair_requests=Interlocked.Read(ref wiredRepairRequests),
+        wired_repair_errors=Interlocked.Read(ref wiredRepairErrors),
         gaps_filled_before_decode=wirelessRepair?.FilledGaps??0,late_repairs_delivered=wirelessRepair?.LateRepairsDelivered??0,repair_expirations=wirelessRepair?.Expirations??0,
         transport_codec=(Descriptor?.Codec??AudioTransportCodec.Pcm).WireName(),sbc_bitpool=Descriptor?.Codec==AudioTransportCodec.Sbc?(int?)sbcBitpool:null,transport_audio_bytes=Interlocked.Read(ref transportBytes),decoded_pcm_bytes=Interlocked.Read(ref decodedPcmBytes),decode_timing=decodeTiming.Snapshot(),
-        receive_worker="dedicated_blocking_socket",receive_thread_id=receiveThreadId,receive_thread_alive=receiveThread?.IsAlive==true,receive_mmcss_registered=receiveMmcss,receive_mmcss_error=receiveMmcssError,receive_origin_timestamp=createdAt,clock_frequency=System.Diagnostics.Stopwatch.Frequency,receive_gap_timing_scope="QPC Timestamp is immediately after UDP Receive; PreviousProcessingMs includes the preceding packet subscriber; ReceiveCallMs includes socket wait and scheduling while inside Receive; BeforeReceiveMs includes intervening timeouts; SocketAvailableBytes is sampled only on a >=20ms gap (-1 if unavailable)",
+        audio_transport=IsBluetooth?"rfcomm":"udp",receive_worker=IsBluetooth?"dedicated_rfcomm":"dedicated_blocking_socket",receive_thread_id=receiveThreadId,receive_thread_alive=receiveThread?.IsAlive==true,receive_mmcss_registered=receiveMmcss,receive_mmcss_error=receiveMmcssError,receive_origin_timestamp=createdAt,clock_frequency=System.Diagnostics.Stopwatch.Frequency,receive_gap_timing_scope=IsBluetooth?"QPC after RFCOMM frame read. UDP gap diagnostics unavailable.":"QPC Timestamp is immediately after UDP Receive; PreviousProcessingMs includes the preceding packet subscriber; ReceiveCallMs includes socket wait and scheduling while inside Receive; BeforeReceiveMs includes intervening timeouts; SocketAvailableBytes is sampled only on a >=20ms gap (-1 if unavailable)",
         maximum_inter_datagram_gap_ms=Interlocked.Read(ref maximumDeliveryGapTicks)*1000d/System.Diagnostics.Stopwatch.Frequency,receive_gap_events=receiveGaps.Where(x=>x is not null).ToArray(),gc_total_pause_ms=GC.GetTotalPauseDuration().TotalMilliseconds,
         format_recoveries = FormatRecoveries, fast_recoveries = FastRecoveries, usb_timeline_changes = UsbTimelineChanges, follow_usb = Descriptor?.FollowUsb, recovery_reason = RecoveryReason,
         last_audio_age_ms = LastAudioAgeMs, silence_probes = SilenceProbes, valid_stream_gap_probes = ValidStreamGapProbes,
@@ -569,11 +693,12 @@ public sealed partial class AudioReceiver : IAsyncDisposable
         right_nonzero = RightNonzero, left_peak = LeftPeak, right_peak = RightPeak };
     public async ValueTask DisposeAsync()
     {
-        stop.Cancel(); udp.Dispose();
+        if (Interlocked.Exchange(ref disposed, 1) != 0) return;
+        stop.Cancel(); udpSocket?.Dispose(); bluetooth?.Dispose();
         if (loop is not null) try { await loop.ConfigureAwait(false); } catch (ObjectDisposedException) { }
         if (keepalive is not null) await keepalive.ConfigureAwait(false);
         if(clockWorker is not null)await clockWorker.ConfigureAwait(false);
-        if (Descriptor is not null) try { await control.RequestAsync("STREAM_STOP", new { stream_id = Descriptor.StreamId }).ConfigureAwait(false); } catch { }
+        if (preparedStreamId is {} streamId) try { await control.RequestAsync("STREAM_STOP", new { stream_id = streamId }).ConfigureAwait(false); } catch { }
         wifiPlaybackMode?.Dispose();wifiPlaybackMode=null;
         State = "STOPPED"; stop.Dispose(); negotiation.Dispose(); recoverySignal.Dispose();
     }

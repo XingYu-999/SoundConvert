@@ -29,7 +29,7 @@ int rom_get_partition_table_info(uint32_t *out, unsigned words, uint32_t flags) 
     return 3;
 }
 intptr_t rom_flash_runtime_to_storage_addr(uintptr_t addr) { return addr + FIRST_SLOT + boot_slot * SLOT_BYTES; }
-void flash_devinfo_set_cs_size(unsigned cs, unsigned size) { assert(!cs && size == FLASH_DEVINFO_SIZE_16M); }
+void flash_devinfo_set_cs_size(unsigned cs, unsigned size) { assert(!cs && size == OTA_FLASH_SIZE); }
 int rom_explicit_buy(uint8_t *buffer, uint32_t bytes) { assert(buffer && bytes == 4096); trial = false; return 0; }
 int rom_reboot(uint32_t flags, uint32_t delay, uint32_t base, uint32_t unused) {
     assert(flags & REBOOT2_FLAG_REBOOT_TYPE_FLASH_UPDATE);

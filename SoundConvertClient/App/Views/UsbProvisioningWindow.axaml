@@ -1,7 +1,18 @@
-<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+<Window xmlns:shell="using:SoundConvertClient.Controls" xmlns:chrome="using:Avalonia.Controls.Chrome"
+        WindowDecorations="BorderOnly" ExtendClientAreaToDecorationsHint="True"
+        ExtendClientAreaTitleBarHeightHint="46" chrome:WindowDrawnDecorations.TitleBarDecorations="None"
+        xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:p="using:SoundConvertClient.Runtime.Provisioning" x:Class="SoundConvertClient.Views.UsbProvisioningWindow"
         x:CompileBindings="False" Title="USB 网络配置" Width="780" Height="850" MinWidth="660" MinHeight="650"
-        Background="{StaticResource Canvas}" WindowStartupLocation="CenterOwner" FontFamily="Microsoft YaHei UI, Segoe UI">
+        Background="{DynamicResource Canvas}" WindowStartupLocation="CenterOwner" FontFamily="Microsoft YaHei UI, Segoe UI">
+  <Window.Styles>
+    <Style Selector="Border#StatusCard"><Setter Property="Background" Value="{DynamicResource HoverSurface}"/></Style>
+    <Style Selector="Border#StatusCard.pending"><Setter Property="Background" Value="{DynamicResource WarningSurface}"/></Style>
+    <Style Selector="Border#StatusCard.done"><Setter Property="Background" Value="{DynamicResource SuccessSurface}"/></Style>
+    <Style Selector="Border#StatusCard.error"><Setter Property="Background" Value="{DynamicResource DangerSurface}"/></Style>
+  </Window.Styles>
+  <DockPanel>
+    <shell:WindowTitleBar DockPanel.Dock="Top"/>
   <Grid RowDefinitions="*,Auto">
     <ScrollViewer><StackPanel Margin="24" Spacing="16">
       <TextBlock Text="USB 网络配置" Classes="title"/>
@@ -36,8 +47,8 @@
         <Button Name="ForgetButton" Content="忘记 Wi-Fi" Click="ForgetClicked" IsEnabled="False" HorizontalAlignment="Left"/>
       </StackPanel></Expander>
     </StackPanel></ScrollViewer>
-    <Border Grid.Row="1" Background="{StaticResource Surface}" Padding="16,12"><StackPanel Spacing="10">
-      <Border Name="StatusCard" Background="#EDF2F7" Padding="16" CornerRadius="10"><StackPanel Spacing="8">
+    <Border Grid.Row="1" Background="{DynamicResource Surface}" Padding="16,12"><StackPanel Spacing="10">
+      <Border Name="StatusCard" Padding="16" CornerRadius="10"><StackPanel Spacing="8">
         <TextBlock Name="Stage" Text="等待连接" FontSize="16" FontWeight="SemiBold"/>
         <TextBlock Name="Status" Text="开发板无需预先拥有 IP 地址。" TextWrapping="Wrap"/>
         <ProgressBar Name="Working" Height="3" IsIndeterminate="True" IsVisible="False"/>
@@ -52,4 +63,5 @@
       </Grid>
     </StackPanel></Border>
   </Grid>
+  </DockPanel>
 </Window>

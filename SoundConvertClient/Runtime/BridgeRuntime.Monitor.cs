@@ -30,8 +30,8 @@ public sealed partial class BridgeRuntime
     public string BoardMac{get=>boardMac;private set=>Set(ref boardMac,value);}public string BoardUsbVersion{get=>boardUsbVersion;private set=>Set(ref boardUsbVersion,value);}
     public string BoardUacVersion{get=>boardUacVersion;private set=>Set(ref boardUacVersion,value);}public string BoardLinkSpeed{get=>boardLinkSpeed;private set=>Set(ref boardLinkSpeed,value);}
     public string ControlPortLabel=>BluetoothPath?"蓝牙 RFCOMM":$"TCP {ControlPort}";
-    public string PlaybackPorts=>receiver?.Descriptor is {} p?$"虚拟声卡 UDP {p.SourcePort} → 软件 UDP {p.ReceivePort} · {(receiver.Fault is null?"已协商":"异常："+receiver.Fault)}":$"未启用 · 虚拟声卡：{UdpPortSettings.Label(udpPorts.BoardPlayback)} → 软件：{UdpPortSettings.Label(udpPorts.SoftwarePlayback)}";
-    public string CapturePorts=>microphoneSender?.Descriptor is {} c?$"软件 UDP {microphoneSender.LocalPort} → 虚拟声卡 UDP {c.DestinationPort} · {(microphoneSender.Fault is null?"已协商":"异常："+microphoneSender.Fault)}":$"未启用 · 软件：{UdpPortSettings.Label(udpPorts.SoftwareCapture)} → 虚拟声卡：{UdpPortSettings.Label(udpPorts.BoardCapture)}";
+    public string PlaybackPorts=>receiver is {IsBluetooth:true} rx?"蓝牙串口 2 · "+(rx.Fault??"播放已连接"):receiver?.Descriptor is {} p?$"虚拟声卡 UDP {p.SourcePort} → 软件 UDP {p.ReceivePort} · {(receiver.Fault is null?"已协商":"异常："+receiver.Fault)}":$"未启用 · 虚拟声卡：{UdpPortSettings.Label(udpPorts.BoardPlayback)} → 软件：{UdpPortSettings.Label(udpPorts.SoftwarePlayback)}";
+    public string CapturePorts=>microphoneSender is {IsBluetooth:true} tx?"蓝牙串口 3 · "+(tx.Fault??"输入已连接"):microphoneSender?.Descriptor is {} c?$"软件 UDP {microphoneSender.LocalPort} → 虚拟声卡 UDP {c.DestinationPort} · {(microphoneSender.Fault is null?"已协商":"异常："+microphoneSender.Fault)}":$"未启用 · 软件：{UdpPortSettings.Label(udpPorts.SoftwareCapture)} → 虚拟声卡：{UdpPortSettings.Label(udpPorts.BoardCapture)}";
     // Kept for source compatibility with old tools. Monitoring is always on.
     public ICommand ToggleMonitorCommand=>SyncCommand(nameof(ToggleMonitorCommand),_=>{},()=>false);
     void CacheBoardIdentity(JsonElement data)

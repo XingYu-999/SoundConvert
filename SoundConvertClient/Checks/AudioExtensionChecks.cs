@@ -18,6 +18,32 @@ public static class AudioExtensionChecks
         try{p.SetTargetSettings(new(Balance:double.NaN));throw new Exception("NaN accepted");}catch(ArgumentException){count++;}
         p.SetTargetSettings(new(OutputLimitEnabled:true,OutputGainLimit:0));samples=Enumerable.Repeat(.5f,128).ToArray();p.Process(samples);Check(samples.All(x=>x==0),"zero gain cap applies immediately");
         p.SetTargetSettings(new());p.Process(new float[1024]);samples=original.ToArray();p.Process(samples);Check(samples.SequenceEqual(original),"bypass restored");
+        var detail=new AudioProcessingSettings(Enabled:true){DetailAmount=.75};
+        foreach(int rate in new[]{16000,32000,44100,48000,96000,192000}){
+            p.Reset(rate,2);p.SetTargetSettings(detail);
+            var tone=new float[rate/5];
+            for(int i=0;i<tone.Length/2;i++)tone[i*2]=(float)(.6*Math.Sin(2*Math.PI*3500*i/rate));
+            var dry=tone.ToArray();p.Process(tone);
+            Check(tone.Where((_,i)=>i%2==1).All(v=>v==0),"detail must preserve a silent channel");
+            if(rate<32000){Check(tone.SequenceEqual(dry),"low rate detail bypass");continue;}
+            // Project the last 50 ms on the synthesized second harmonic.
+            double sine=0,cosine=0;
+            for(int i=rate/20;i<rate/10;i++){
+                double phase=2*Math.PI*7000*i/rate;
+                sine+=(tone[i*2]-dry[i*2])*Math.Sin(phase);
+                cosine+=(tone[i*2]-dry[i*2])*Math.Cos(phase);
+            }
+            Check(Math.Sqrt(sine*sine+cosine*cosine)*40/rate>.003,"detail generates a bounded 7 kHz harmonic");
+            Check(tone.All(v=>float.IsFinite(v)&&Math.Abs(v)<=1)&&p.LatencyFrames==0,"detail bounds and latency");
+            p.Reset(rate,3);var silence=new float[512];p.Process(silence);
+            Check(silence.All(v=>v==0),"no excitation history after reset");
+        }
+        foreach(double value in new[]{-1d,1.1,double.NaN,double.PositiveInfinity}){
+            try{p.SetTargetSettings(detail with{DetailAmount=value});throw new Exception("Invalid detail amount accepted");}
+            catch(ArgumentOutOfRangeException){count++;}
+        }
+        p.SetTargetSettings(new());p.Process(new float[4096]);samples=original.ToArray();p.Process(samples);
+        Check(samples.SequenceEqual(original),"detail returns to exact bypass");
         return count;
     }
 }

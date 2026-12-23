@@ -4,7 +4,7 @@ namespace UsbAudioBridge;
 
 // Synthesis carries history across frames. Give reordered/FEC packets one XOR group to arrive.
 // In-order traffic is decoded immediately. A real gap resets synthesis at the next sample index.
-internal sealed class SbcReceiveQueue(Action<AudioPacket> publish)
+internal sealed class SbcReceiveQueue(Action<AudioPacket> publish,bool ordered=false)
 {
     readonly SbcDecoder decoder = new();
     readonly List<AudioPacket> waiting = new(5);
@@ -36,7 +36,9 @@ internal sealed class SbcReceiveQueue(Action<AudioPacket> publish)
         }
         int distance = unchecked((int)(packet.Sequence - nextSequence));
         if (distance < 0) return;
-        if (distance == 0) Emit(packet);
+        // RFCOMM already provides ordered delivery. A skipped frame expired
+        // at the board and cannot arrive after its successor.
+        if (ordered || distance == 0) Emit(packet);
         else
         {
             if (waiting.Any(p => p.Sequence == packet.Sequence)) return;

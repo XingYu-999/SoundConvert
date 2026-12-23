@@ -1,7 +1,12 @@
-<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+<Window xmlns:shell="using:SoundConvertClient.Controls" xmlns:chrome="using:Avalonia.Controls.Chrome"
+        WindowDecorations="BorderOnly" ExtendClientAreaToDecorationsHint="True"
+        ExtendClientAreaTitleBarHeightHint="46" chrome:WindowDrawnDecorations.TitleBarDecorations="None"
+        xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vm="using:SoundConvertClient" x:Class="SoundConvertClient.Views.IpAddressDialog" x:DataType="vm:IpAddressEditor"
         Title="修改 IP 地址" Width="570" SizeToContent="Height" CanResize="False" WindowStartupLocation="CenterOwner"
-        Background="{StaticResource Canvas}">
+        Background="{DynamicResource Canvas}">
+  <DockPanel>
+    <shell:WindowTitleBar DockPanel.Dock="Top"/>
   <StackPanel Margin="24" Spacing="14">
     <TextBlock Text="修改 IP 地址" Classes="title"/>
     <TextBlock Text="{Binding DeviceLabel}" TextWrapping="Wrap"/>
@@ -24,4 +29,5 @@
       <Button Content="保存 IP 地址" Classes="primary" Command="{Binding SaveCommand}" IsEnabled="{Binding CanSave}"/>
     </StackPanel>
   </StackPanel>
+  </DockPanel>
 </Window>

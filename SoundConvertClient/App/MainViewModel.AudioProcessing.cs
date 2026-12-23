@@ -4,6 +4,7 @@ public sealed partial class MainViewModel
     public bool AudioProcessingEnabled{get=>Get<bool>(nameof(AudioProcessingEnabled));set=>SetRemote(nameof(AudioProcessingEnabled),value);}
     public double AudioBalance{get=>Get<double>(nameof(AudioBalance));set=>SetRemote(nameof(AudioBalance),value);}
     public bool AudioMono{get=>Get<bool>(nameof(AudioMono));set=>SetRemote(nameof(AudioMono),value);}
+    public double AudioDetailAmount{get=>Get<double>(nameof(AudioDetailAmount));set=>SetRemote(nameof(AudioDetailAmount),value);}
     public bool AudioEqEnabled{get=>Get<bool>(nameof(AudioEqEnabled));set=>SetRemote(nameof(AudioEqEnabled),value);}
     public double AudioEqLowDb{get=>Get<double>(nameof(AudioEqLowDb));set=>SetRemote(nameof(AudioEqLowDb),value);}
     public double AudioEqMidDb{get=>Get<double>(nameof(AudioEqMidDb));set=>SetRemote(nameof(AudioEqMidDb),value);}

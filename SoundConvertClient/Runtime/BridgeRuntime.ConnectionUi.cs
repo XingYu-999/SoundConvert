@@ -10,7 +10,7 @@ public sealed partial class BridgeRuntime
     string appliedOutputSettings = "";
     public Func<ManualConnectViewModel, Task>? RequestManualConnectDialog { get; set; }
     public bool HasPendingNetworkTransaction { get { EnsureConnectionUiTracking(); return !string.IsNullOrEmpty(PendingTransaction); } }
-    string OutputSettingsKey => $"{TransportCodec}|{(SbcSelected?SbcBitpool:0)}|{NetworkFecEnabled}|{ResamplingQuality}|{ClockModeIndex}";
+    string OutputSettingsKey => $"{BluetoothAudioEnabled}|{TransportCodec}|{(SbcSelected?SbcBitpool:0)}|{NetworkFecEnabled}|{ResamplingQuality}|{ClockModeIndex}";
     public string OutputSettingsStatus
     {
         get
@@ -32,7 +32,7 @@ public sealed partial class BridgeRuntime
                 if (IsMonitoring && !lastUiMonitoring) appliedOutputSettings = OutputSettingsKey;
                 lastUiMonitoring = IsMonitoring; Changed(nameof(OutputSettingsStatus));
             }
-            if (e.PropertyName is nameof(MaximumBufferMs) or nameof(TimedSendActive) or nameof(TransportCodec) or nameof(SbcBitpool) or nameof(NetworkFecEnabled) or nameof(ResamplingQuality)) Changed(nameof(OutputSettingsStatus));
+            if (e.PropertyName is nameof(BluetoothAudioEnabled) or nameof(MaximumBufferMs) or nameof(TimedSendActive) or nameof(TransportCodec) or nameof(SbcBitpool) or nameof(NetworkFecEnabled) or nameof(ResamplingQuality)) Changed(nameof(OutputSettingsStatus));
         };
     }
     public ICommand ManualConnectCommand => SyncCommand(nameof(ManualConnectCommand), _ =>

@@ -21,7 +21,7 @@ typedef ip4_addr_t ip_addr_t;
 #define ip_2_ip4(p) (p)
 struct pbuf {struct pbuf *next;uint16_t tot_len,len;uint8_t *payload;};
 struct tcp_pcb {ip_addr_t remote_ip;uint16_t local_port;void *arg;};
-struct udp_pcb {uint16_t local_port;};
+struct udp_pcb {uint16_t local_port;uint8_t tos;};
 struct netif;
 struct dhcp {unsigned state;};
 #define DHCP_STATE_BACKING_OFF 7

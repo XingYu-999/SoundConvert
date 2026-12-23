@@ -1,17 +1,27 @@
-<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+<Window xmlns:shell="using:SoundConvertClient.Controls" xmlns:chrome="using:Avalonia.Controls.Chrome"
+        WindowDecorations="BorderOnly" ExtendClientAreaToDecorationsHint="True"
+        ExtendClientAreaTitleBarHeightHint="46" chrome:WindowDrawnDecorations.TitleBarDecorations="None"
+        xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vm="using:SoundConvertClient" xmlns:usb="using:UsbAudioBridge" xmlns:controls="using:SoundConvertClient.Controls"
         x:Class="SoundConvertClient.Views.FirmwareFlashWindow" x:DataType="vm:FirmwareFlashViewModel"
-        Title="固件烧写与局域网升级" Width="820" Height="820" MinWidth="650" MinHeight="600"
-        WindowStartupLocation="CenterOwner" Background="{StaticResource Canvas}"
+        Title="{Binding WindowTitle}" Width="820" Height="820" MinWidth="650" MinHeight="600"
+        WindowStartupLocation="CenterOwner" Background="{DynamicResource Canvas}"
         Icon="avares://SoundConvertClient/Assets/AppIcon.ico" FontFamily="Microsoft YaHei UI, Segoe UI">
-  <TabControl Name="FirmwareModes">
+  <DockPanel>
+    <shell:WindowTitleBar DockPanel.Dock="Top"/>
+  <TabControl Name="FirmwareModes" Classes.wired="{Binding RequiresWiredSetup}">
+    <TabControl.Styles>
+      <Style Selector="TabControl.wired /template/ ItemsPresenter">
+        <Setter Property="IsVisible" Value="False"/>
+      </Style>
+    </TabControl.Styles>
   <TabItem Header="USB 烧写">
   <Grid RowDefinitions="*,Auto">
     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
       <StackPanel Margin="24" Spacing="16">
         <StackPanel Spacing="6">
           <TextBlock Text="USB 固件烧写" Classes="title"/>
-          <TextBlock Text="W5500-EVB-Pico2 有线板 / RP2350B-Plus-W 无线板" Classes="caption"/>
+          <TextBlock Text="{Binding UsbBoardHint}" Classes="caption" TextWrapping="Wrap"/>
         </StackPanel>
         <Border Classes="card"><StackPanel Spacing="10">
           <TextBlock Text="1. 让板卡进入 BOOTSEL 模式" Classes="section"/>
@@ -20,9 +30,14 @@
         </StackPanel></Border>
         <Border Classes="card"><StackPanel Spacing="10">
           <TextBlock Text="2. 选择固件文件" Classes="section"/>
-          <WrapPanel><Button Content="最新无线板固件" Command="{Binding UseBundledUsbCommand}" CommandParameter="RP2350B-Plus-W" Margin="0,0,8,4"/><Button Content="最新有线板固件" Command="{Binding UseBundledUsbCommand}" CommandParameter="W5500-EVB-Pico2" Margin="0,0,8,4"/><Button Content="无线板首次分区表" Command="{Binding UseBundledUsbCommand}" CommandParameter="partitions"/></WrapPanel>
+          <WrapPanel>
+            <Button Content="有线板首次分区表" Command="{Binding UseBundledUsbCommand}" CommandParameter="wired-partitions" Margin="0,0,8,4"/>
+            <Button Content="最新有线板固件" Command="{Binding UseBundledUsbCommand}" CommandParameter="W5500-EVB-Pico2" Margin="0,0,8,4"/>
+            <Button Content="无线板首次分区表" IsVisible="{Binding !IsWiredUpgrade}" Command="{Binding UseBundledUsbCommand}" CommandParameter="partitions"/>
+            <Button Content="最新无线板固件" IsVisible="{Binding !IsWiredUpgrade}" Command="{Binding UseBundledUsbCommand}" CommandParameter="RP2350B-Plus-W" Margin="0,0,8,4"/>
+          </WrapPanel>
           <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
-            <TextBox Name="FirmwareFilePath" Text="{Binding FilePath, Mode=OneWay}" ToolTip.Tip="{Binding FilePath}" IsReadOnly="True" PlaceholderText="请选择本项目的 .uf2 固件" VerticalAlignment="Center"/>
+            <TextBox Name="FirmwareFilePath" Text="{Binding FilePath, Mode=OneWay}" ToolTip.Tip="{Binding FilePath}" IsReadOnly="True" TextWrapping="Wrap" PlaceholderText="请选择本项目的 .uf2 固件" VerticalAlignment="Center"/>
             <Button Name="ChooseFirmwareButton" Grid.Column="1" Content="选择其他 UF2…" Command="{Binding ChooseFileCommand}"/>
           </Grid>
           <TextBlock Name="FirmwareFileSummary" Text="{Binding FileSummary}" Classes="caption" TextWrapping="Wrap"/>
@@ -46,7 +61,7 @@
             <Button Name="RefreshBootselButton" Grid.Column="1" Content="刷新" Command="{Binding RefreshCommand}"/>
           </Grid>
           <TextBlock Text="{Binding DriveSummary}" Classes="caption"/>
-          <TextBlock Text="两种板卡的启动盘都标识为 RP2350，请核对板卡上的型号。" Classes="caption"/>
+          <TextBlock Text="启动盘只显示 RP2350，请核对板卡上的实际型号。" Classes="caption"/>
           <CheckBox Name="ConfirmFirmwareBoard" Content="{Binding BoardConfirmationText}" IsVisible="{Binding HasFile}"
                     IsEnabled="{Binding CanConfirmBoard}" IsChecked="{Binding BoardConfirmed, Mode=TwoWay}"/>
         </StackPanel></Border>
@@ -56,25 +71,25 @@
         </Expander>
       </StackPanel>
     </ScrollViewer>
-    <Border Grid.Row="1" Background="{StaticResource Surface}" BorderBrush="{StaticResource ShellBorder}" BorderThickness="0,1,0,0" Padding="24,16">
+    <Border Grid.Row="1" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource ShellBorder}" BorderThickness="0,1,0,0" Padding="24,16">
       <StackPanel Spacing="10">
         <TextBlock Name="FirmwareFlashStatus" Text="{Binding Status}" TextWrapping="Wrap"/>
-        <TextBlock Name="FirmwareFlashError" Text="{Binding Error}" IsVisible="{Binding HasError}" Foreground="{StaticResource DangerText}" TextWrapping="Wrap"/>
+        <TextBlock Name="FirmwareFlashError" Text="{Binding Error}" IsVisible="{Binding HasError}" Foreground="{DynamicResource DangerText}" TextWrapping="Wrap"/>
         <ProgressBar Name="FirmwareTransferProgress" Value="{Binding Progress}" Minimum="0" Maximum="100" Height="5"/>
         <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="12">
           <TextBlock Text="传输期间请勿拔线或关闭软件。" Classes="caption" VerticalAlignment="Center"/>
           <Button Name="CloseFirmwareButton" Grid.Column="1" Content="关闭" Click="CloseClicked" IsEnabled="{Binding CanClose}"/>
-          <Button Name="StartFirmwareButton" Grid.Column="2" Content="开始烧写" Classes="primary" Command="{Binding FlashCommand}"/>
+          <Button Name="StartFirmwareButton" Grid.Column="2" Content="{Binding FlashAction}" Classes="primary" Command="{Binding FlashCommand}"/>
         </Grid>
       </StackPanel>
     </Border>
   </Grid>
   </TabItem>
-  <TabItem Header="局域网升级">
+  <TabItem Header="局域网升级" IsVisible="{Binding !RequiresWiredSetup}" IsEnabled="{Binding !RequiresWiredSetup}">
     <ScrollViewer>
       <StackPanel Margin="24" Spacing="16">
         <TextBlock Text="局域网固件升级" Classes="title"/>
-        <TextBlock Text="已连接的无线板会自动核对身份。开始升级时，桌面端会暂停音频；板卡重启后会核对版本并恢复连接。首次安装 A/B 分区可使用「USB 烧写」。" Classes="caption" TextWrapping="Wrap"/>
+        <TextBlock Text="通过以太网或 Wi-Fi 升级时，客户端会核对板型、暂停音频，并在重启后检查版本和分区。首次启用请在「USB 烧写」中依次安装对应板型的分区表和应用固件。" Classes="caption" TextWrapping="Wrap"/>
         <Border Classes="card"><StackPanel Spacing="10">
           <TextBlock Text="目标板卡" Classes="section"/>
           <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
@@ -96,4 +111,5 @@
     </ScrollViewer>
   </TabItem>
   </TabControl>
+  </DockPanel>
 </Window>

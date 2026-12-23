@@ -2,6 +2,17 @@
  <Border Classes="card"><StackPanel Spacing="10"><TextBlock Classes="section" Text="电脑音频处理"/><TextBlock Text="{Binding AudioProcessingStatus}" Classes="caption"/>
  <CheckBox Content="启用声道处理与 DSP" IsChecked="{Binding AudioProcessingEnabled}"/>
  <StackPanel Spacing="8" IsEnabled="{Binding AudioProcessingEnabled}">
+ <Border Classes="inset">
+   <StackPanel Spacing="6">
+     <Grid ColumnDefinitions="*,Auto">
+       <TextBlock Classes="fieldLabel" Text="高频细节补全"/>
+       <TextBlock Grid.Column="1" Foreground="{DynamicResource AccentStrong}" Text="{Binding AudioDetailAmount,StringFormat={}{0:P0}}"/>
+     </Grid>
+     <Slider Name="DetailAmount" Minimum="0" Maximum="1" TickFrequency="0.05" IsSnapToTickEnabled="True"
+             Value="{Binding AudioDetailAmount}" AutomationProperties.Name="高频细节补全强度"/>
+     <TextBlock Classes="caption" Text="适合高频偏少的录音。根据中频合成谐波，无法还原丢失的原声。0% 关闭，输出低于 32 kHz 时自动跳过。"/>
+   </StackPanel>
+ </Border>
  <CheckBox Content="单声道合并 (L+R)/2" IsChecked="{Binding AudioMono}"/>
  <TextBlock Text="{Binding AudioBalance, StringFormat='左右平衡：{0:0.00}（−1 左 / 0 中 / 1 右；仅衰减）'}"/><Slider Minimum="-1" Maximum="1" Value="{Binding AudioBalance}"/>
  <CheckBox Content="三段 EQ（120 Hz / 1 kHz / 8 kHz，±12 dB）" IsChecked="{Binding AudioEqEnabled}"/>

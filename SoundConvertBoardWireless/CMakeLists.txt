@@ -95,42 +95,8 @@ target_link_libraries(SoundConvertBoardWireless
         )
 
 option(UAB_USB_ONLY "Skip CYW43 initialization for board/USB bring-up" OFF)
-set(UAB_OTA_SIGNING_KEY "${CMAKE_CURRENT_LIST_DIR}/.ota/wireless.key" CACHE FILEPATH "Persistent P-256 PKCS#8 release signing key")
-find_program(UAB_PWSH pwsh REQUIRED)
-set(ota_signer "${CMAKE_CURRENT_LIST_DIR}/ota/Sign-Firmware.ps1")
-set(ota_public "${CMAKE_CURRENT_BINARY_DIR}/ota_public_key.h")
-if(UAB_OTA_SIGNING_KEY STREQUAL "${CMAKE_CURRENT_LIST_DIR}/.ota/wireless.key")
-    set(ota_key_init -InitializeLocalKey)
-endif()
-execute_process(COMMAND "${UAB_PWSH}" -NoProfile -File "${ota_signer}" -KeyPath "${UAB_OTA_SIGNING_KEY}"
-    -OutputPath "${ota_public}" ${ota_key_init} RESULT_VARIABLE ota_key_status)
-if(NOT ota_key_status EQUAL 0)
-    message(FATAL_ERROR "Could not load OTA signing key")
-endif()
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${ota_signer}" "${UAB_OTA_SIGNING_KEY}")
-target_include_directories(SoundConvertBoardWireless PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
-target_sources(SoundConvertBoardWireless PRIVATE ota/ota_update.c)
-# This pinned BTstack copy uses the spelling MICO for its ECDSA bit-count helper.
-set_property(SOURCE "${PICO_SDK_PATH}/lib/btstack/3rd-party/micro-ecc/uECC.c" APPEND PROPERTY
-    COMPILE_DEFINITIONS ENABLE_MICRO_ECC_ECDSA ENABLE_MICO_ECC_ECDSA)
-if(NOT UAB_USB_ONLY)
-    target_compile_definitions(SoundConvertBoardWireless PRIVATE PICO_CRT0_IMAGE_TYPE_TBYB=1)
-    math(EXPR ota_minor "${PROJECT_VERSION_MINOR} * 256 + ${PROJECT_VERSION_PATCH}")
-    pico_set_binary_version(SoundConvertBoardWireless MAJOR ${PROJECT_VERSION_MAJOR} MINOR ${ota_minor})
-    pico_hash_binary(SoundConvertBoardWireless)
-endif()
-pico_add_extra_outputs(SoundConvertBoardWireless)
-if(NOT UAB_USB_ONLY)
-    set(ota_base "${CMAKE_CURRENT_BINARY_DIR}/SoundConvertBoardWireless")
-    add_custom_command(OUTPUT "${ota_base}.scfw"
-        COMMAND "${UAB_PWSH}" -NoProfile -File "${ota_signer}" -KeyPath "${UAB_OTA_SIGNING_KEY}"
-            -OutputPath "${ota_base}.scfw" -Image "${ota_base}.bin" -Version "${PROJECT_VERSION}"
-        DEPENDS SoundConvertBoardWireless "${ota_signer}" "${UAB_OTA_SIGNING_KEY}" VERBATIM)
-    add_custom_command(OUTPUT "${ota_base}-partitions.uf2"
-        COMMAND picotool partition create "${CMAKE_CURRENT_LIST_DIR}/ota/partitions.json" "${ota_base}-partitions.uf2"
-        DEPENDS "${CMAKE_CURRENT_LIST_DIR}/ota/partitions.json" VERBATIM)
-    add_custom_target(wireless_ota ALL DEPENDS "${ota_base}.scfw" "${ota_base}-partitions.uf2")
-endif()
+set(ota_board wireless)
+include("${CMAKE_CURRENT_LIST_DIR}/../firmware_common/ota/ota.cmake")
 
 
 

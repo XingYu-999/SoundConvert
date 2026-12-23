@@ -1,23 +1,84 @@
+using System.Diagnostics;
+
 namespace UsbAudioBridge;
 
 /// <summary>XOR-4 packet recovery. Original packets are released immediately; no second jitter buffer.</summary>
 public sealed class AudioFec
 {
-    sealed class Group{public readonly byte[]?[] Data=new byte[4][];public byte[]? Parity;public long Last;}
-    readonly Dictionary<(uint Epoch,uint Base),Group> groups=new();
+    const int Capacity = 32, MaxPacket = 816, ParitySlot = 4, Header = 40;
+    sealed class Group
+    {
+        // The UDP receive buffer is reused immediately. Keep only the wire
+        // bytes needed for repair, with room for the larger final parity slot.
+        readonly byte[] storage = new byte[5 * MaxPacket + Header];
+        readonly int[] lengths = new int[5];
+        public (uint Epoch, uint Base) Key;
+        public long Last;
+        public ReadOnlySpan<byte> this[int slot] => storage.AsSpan(slot * MaxPacket, lengths[slot]);
+        public void Reset((uint Epoch, uint Base) key) { Key = key; Array.Clear(lengths); }
+        public void Store(int slot, ReadOnlySpan<byte> bytes)
+        {
+            bytes.CopyTo(storage.AsSpan(slot * MaxPacket));
+            lengths[slot] = bytes.Length;
+        }
+    }
+
+    // Keep the least recently updated group first. Only expired groups
+    // need to be examined, even with out-of-order packets and late parity.
+    readonly Dictionary<(uint Epoch,uint Base),LinkedListNode<Group>> groups = new();
+    readonly LinkedList<Group> active = new();
+    readonly Stack<LinkedListNode<Group>> free = new(Capacity);
     uint boundStream;ulong boundToken;
     public long Repairs{get;private set;}public long ParityPackets{get;private set;}public long ExpiredGroups{get;private set;}
-    public void Clear()=>groups.Clear();
-    public static bool IsParity(ReadOnlySpan<byte> p)=>p.Length>=4&&p[..4].SequenceEqual("UABF"u8);
-    public byte[]? Observe(byte[] raw,StreamDescriptor descriptor)=>ObserveCore(raw,descriptor,false);
-    internal byte[]? ObserveValidated(byte[] raw,StreamDescriptor descriptor)=>ObserveCore(raw,descriptor,true);
-    byte[]? ObserveCore(byte[] raw,StreamDescriptor descriptor,bool validated)
+    public void Clear()
     {
-        if(boundStream!=descriptor.StreamId||boundToken!=descriptor.Token){groups.Clear();boundStream=descriptor.StreamId;boundToken=descriptor.Token;}
+        while (active.First is {} node) Recycle(node);
+    }
+    void Recycle(LinkedListNode<Group> node)
+    {
+        active.Remove(node);
+        groups.Remove(node.Value.Key);
+        free.Push(node);
+    }
+    Group Touch((uint Epoch, uint Base) key)
+    {
+        long now = Stopwatch.GetTimestamp();
+        while (active.First is {} oldest && Stopwatch.GetElapsedTime(oldest.Value.Last, now).TotalMilliseconds > 100)
+        {
+            Recycle(oldest);
+            ExpiredGroups++;
+        }
+        if (groups.TryGetValue(key, out var node))
+        {
+            if (node == active.Last) { node.Value.Last = now; return node.Value; }
+            active.Remove(node);
+        }
+        else
+        {
+            if (active.Count == Capacity) { Recycle(active.First!); ExpiredGroups++; }
+            node = free.Count > 0 ? free.Pop() : new LinkedListNode<Group>(new Group());
+            node.Value.Reset(key);
+            groups.Add(key, node);
+        }
+        node.Value.Last = now;
+        active.AddLast(node);
+        return node.Value;
+    }
+    public static bool IsParity(ReadOnlySpan<byte> p)=>p.Length>=4&&p[..4].SequenceEqual("UABF"u8);
+    public byte[]? Observe(byte[] raw,StreamDescriptor descriptor)=>ObserveCore(raw,descriptor,false,out _);
+    internal AudioPacket? ObserveValidated(ReadOnlySpan<byte> raw,StreamDescriptor descriptor)
+    {
+        ObserveCore(raw,descriptor,true,out var decoded);
+        return decoded;
+    }
+    byte[]? ObserveCore(ReadOnlySpan<byte> raw,StreamDescriptor descriptor,bool validated,out AudioPacket? decoded)
+    {
+        decoded = null;
+        if(boundStream!=descriptor.StreamId||boundToken!=descriptor.Token){Clear();boundStream=descriptor.StreamId;boundToken=descriptor.Token;}
         bool parity=IsParity(raw);uint epoch,first;
         if(parity)
         {
-            if(raw.Length<88||raw.Length>856||raw[4]!=1||raw[5]!=4||Wire.Read16(raw,6)!=40||Wire.Read32(raw,8)!=descriptor.StreamId||Wire.Read64(raw,20)!=descriptor.Token||Wire.Read16(raw,38)!=0||Wire.Read16(raw,36)!=raw.Length-40)
+            if(raw.Length<88||raw.Length>MaxPacket+Header||raw[4]!=1||raw[5]!=4||Wire.Read16(raw,6)!=Header||Wire.Read32(raw,8)!=descriptor.StreamId||Wire.Read64(raw,20)!=descriptor.Token||Wire.Read16(raw,38)!=0||Wire.Read16(raw,36)!=raw.Length-Header)
                 throw new InvalidDataException("Malformed FEC packet");
             epoch=Wire.Read32(raw,12);first=Wire.Read32(raw,16);
             if((first&3)!=0||(epoch!=descriptor.Epoch&&(!descriptor.FollowUsb||unchecked((int)(epoch-descriptor.Epoch))<=0)))throw new InvalidDataException("Stale FEC group");
@@ -26,25 +87,29 @@ public sealed class AudioFec
         }
         else
         {
-            if(!validated)_=AudioCodec.Parse(raw.AsSpan(),descriptor,deferSbc:true);epoch=Wire.Read32(raw,12);first=Wire.Read32(raw,16)&~3u;
+            if(raw.Length>MaxPacket)throw new InvalidDataException("Oversized FEC source packet");
+            if(!validated)_=AudioCodec.Parse(raw,descriptor,deferSbc:true);epoch=Wire.Read32(raw,12);first=Wire.Read32(raw,16)&~3u;
             if(Wire.Read16(raw,6)!=0)return null;
         }
-        long now=System.Diagnostics.Stopwatch.GetTimestamp();
-        Span<(uint Epoch,uint Base)> expired=stackalloc (uint,uint)[32];int expiredCount=0;long oldest=long.MaxValue;(uint Epoch,uint Base) oldestKey=default;
-        foreach(var entry in groups){if(System.Diagnostics.Stopwatch.GetElapsedTime(entry.Value.Last,now).TotalMilliseconds>100)expired[expiredCount++]=entry.Key;if(entry.Value.Last<oldest){oldest=entry.Value.Last;oldestKey=entry.Key;}}
-        for(int i=0;i<expiredCount;i++){groups.Remove(expired[i]);ExpiredGroups++;}
-        var key=(epoch,first);if(!groups.TryGetValue(key,out var group))
-        {if(groups.Count>=32){groups.Remove(oldestKey);ExpiredGroups++;}group=new();groups.Add(key,group);}
-        group.Last=now;if(parity)group.Parity=raw;else group.Data[Wire.Read32(raw,16)&3]=raw;
-        if(group.Parity is null)return null;
-        int missing=-1;for(int i=0;i<4;i++)if(group.Data[i] is null){if(missing>=0)return null;missing=i;}
+        var group = Touch((epoch,first));
+        group.Store(parity ? ParitySlot : (int)(Wire.Read32(raw,16)&3), raw);
+        var check = group[ParitySlot];
+        if(check.IsEmpty)return null;
+        int missing=-1;for(int i=0;i<4;i++)if(group[i].IsEmpty){if(missing>=0)return null;missing=i;}
         if(missing<0)return null;
-        byte[] repair=group.Parity.AsSpan(40).ToArray();
-        for(int i=0;i<4;i++)if(group.Data[i] is byte[] data){if(data.Length>repair.Length||data.Length!=Wire.Read16(group.Parity,28+i*2))throw new InvalidDataException("FEC length disagrees with source packet");for(int n=0;n<data.Length;n++)repair[n]^=data[n];}
-        int length=Wire.Read16(group.Parity,28+missing*2);Array.Resize(ref repair,length);
-        _=AudioCodec.Parse(repair.AsSpan(),descriptor,deferSbc:true);
-        if(Wire.Read32(repair,16)!=unchecked(first+(uint)missing)||Wire.Read32(repair,12)!=epoch)throw new InvalidDataException("Invalid reconstructed FEC identity");
-        group.Data[missing]=repair;Repairs++;return repair;
+        byte[] repair = check.Slice(Header, Wire.Read16(check,28+missing*2)).ToArray();
+        for(int i=0;i<4;i++)
+        {
+            if(i==missing)continue;
+            var data=group[i];
+            if(data.Length!=Wire.Read16(check,28+i*2))throw new InvalidDataException("FEC length disagrees with source packet");
+            int length=Math.Min(data.Length,repair.Length);
+            for(int n=0;n<length;n++)repair[n]^=data[n];
+        }
+        decoded=AudioCodec.Parse(repair.AsSpan(),descriptor,deferSbc:true);
+        if(decoded.Flags!=0||decoded.Sequence!=unchecked(first+(uint)missing)||Wire.Read32(repair,12)!=epoch)
+            throw new InvalidDataException("Invalid reconstructed FEC identity");
+        group.Store(missing,repair);Repairs++;return repair;
     }
     public static byte[] Encode(IReadOnlyList<byte[]> packets)
     {

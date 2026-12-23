@@ -12,6 +12,25 @@ public sealed partial class MainViewModel
     public bool CanUpgradeConnectedFirmware => Get<bool>(nameof(CanUpgradeConnectedFirmware));
     public int FirmwareTransferPercent => Get<int>(nameof(FirmwareTransferPercent));
 
+    bool firmwareUpdateDismissed;
+    public bool ShowFirmwareUpdate => IsConnectionReady && !firmwareUpdateDismissed &&
+        BundledFirmware.Classify(FirmwareBoardModel, FirmwareVersion) == FirmwareCompatibility.Older;
+    public string FirmwareUpdateSummary =>
+        $"{FirmwareBoardModel}　当前版本 {FirmwareVersion}　→　内置版本 {BundledFirmware.ReleaseFor(FirmwareBoardModel)}";
+
+    public void DismissFirmwareUpdate()
+    {
+        firmwareUpdateDismissed = true;
+        Changed(nameof(ShowFirmwareUpdate));
+    }
+
+    void RefreshFirmwareUpdate(string name)
+    {
+        if (name != nameof(IsConnecting)) firmwareUpdateDismissed = false;
+        Changed(nameof(FirmwareUpdateSummary));
+        Changed(nameof(ShowFirmwareUpdate));
+    }
+
     internal async Task<LanFirmwareTarget> InspectFirmwareAsync(string identity)
         => (await FirmwareOperationAsync("inspect", new { identity })).Target;
 

@@ -18,7 +18,14 @@ static class FirmwareUf2Checks
         byte[] valid = Image();
         var parsed = FirmwareUf2.Parse(valid, "fixture.uf2");
         Check(parsed.FileBytes == 1024 && parsed.PayloadBytes == 512 && parsed.AddressEnd == 0x10000200, "standard flash image");
-        Check(parsed.Board == FirmwareBoard.Wired, "unmarked wired release");
+        Check(parsed.Board == FirmwareBoard.Wired && !parsed.HasBoardMarker, "legacy wired image is distinct from A/B firmware");
+        var marked = Image();
+        "UAB_IMAGE:W5500-EVB-Pico2:2MiB:V1"u8.CopyTo(marked.AsSpan(32));
+        Check(FirmwareUf2.Parse(marked, "wired.uf2") is { HasBoardMarker: true, IsPartitionTable: false },
+            "recognize a wired A/B application by its payload marker");
+        var oversize = Image(FirmwareBoard.Wired.OtaSlotBytes / 256 + 1);
+        "UAB_IMAGE:W5500-EVB-Pico2:2MiB:V1"u8.CopyTo(oversize.AsSpan(32));
+        Reject(oversize, "marked wired application crossing the A/B slot");
         byte[] split = Image();
         var marker = "UAB_IMAGE:RP2350B-Plus-W:16MiB:V1"u8.ToArray();
         marker.AsSpan(0, 8).CopyTo(split.AsSpan(32 + 248));

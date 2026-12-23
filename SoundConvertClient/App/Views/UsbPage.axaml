@@ -18,9 +18,9 @@
     <TextBlock Classes="caption" Text="{Binding UsbDraftState}"/>
 
     <TextBlock Classes="caption" Text="运行中保存会自动停止模拟、保存配置，再恢复模拟；声卡会在 Host 上重新枚举。"/>
-    <Border Height="1" Background="{StaticResource Border}"/>
+    <Border Height="1" Background="{DynamicResource Border}"/>
     <Grid ColumnDefinitions="*,*" ColumnSpacing="24"><StackPanel Spacing="6"><TextBlock Classes="fieldLabel" Text="已保存的格式"/><TextBlock Text="{Binding DeclaredFormats}" Classes="caption"/></StackPanel><StackPanel Grid.Column="1" Spacing="6"><TextBlock Classes="fieldLabel" Text="Host 当前格式"/><TextBlock Text="{Binding ActualFormat}" Classes="caption" TextWrapping="Wrap"/></StackPanel></Grid>
-    <Border Height="1" Background="{StaticResource Border}"/>
+    <Border Height="1" Background="{DynamicResource Border}"/>
     <StackPanel x:Name="IndicatorConfigurationPanel" Spacing="10">
       <TextBlock Classes="section" Text="LD2 指示灯配置"/>
       <WrapPanel>

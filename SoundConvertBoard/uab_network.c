@@ -1,7 +1,9 @@
 /* W5500 hardware sockets are exclusively owned by core 1. USB is core 0. */
 #include "uab_network.h"
+#include "ota/ota_update.h"
 #include "uab_network_name.h"
 #include "uab_udp_ports.h"
+#include "../firmware_common/uab_stream_control.h"
 #include "uab_audio_packet.h"
 #include "uab_audio_tx.h"
 #include "uab_udp_completion.h"
@@ -12,6 +14,7 @@
 #include "uab_audio_fec.h"
 #include "uab_sbc.h"
 #include "uab_wired_pacer.h"
+#include "uab_wired_repair.h"
 #include "uab_capture_reorder.h"
 #include "uab_boot.h"
 #include "uab_indicator.h"
@@ -113,12 +116,18 @@ static void spi_write(uint8_t x){spi_write_blocking(spi0,&x,1);}
 static void spi_reads(uint8_t*p,uint16_t n){spi_read_blocking(spi0,0,p,n);}
 static void spi_writes(uint8_t*p,uint16_t n){spi_write_blocking(spi0,p,n);}
 static uab_wired_pacer_t playback_pacer;
+static uab_wired_repair_t repair_history;
+static bool repair_enabled;
+static uint32_t repair_requests,repair_sent;
 static unsigned eligible_audio_blocks(void){
-    if(!stream.running||!playback_pacer.interval_us)return usb_audio_queued_blocks();
+    if(!stream.running||!uab_wired_batches(&playback_pacer))return usb_audio_queued_blocks();
     return playback_pacer.has_boundary?usb_audio_blocks_before(playback_pacer.boundary):0;
 }
-static void stream_stop(void){playback_pacer=(uab_wired_pacer_t){0};uab_sbc_reset();stream.running=stream.prepared=stream.probed=false;uab_audio_tx_clear(&audio_tx);uab_audio_fec_clear(&audio_fec);uab_clock_observation_disable(&clock_observation);clock_anchor.valid=false;uab_udp_destination_reset(&audio_destination);}
-static void reset_session(session_t*s){uint8_t sn=s->socket;if(owner==sn){owner=-1;owner_until=now_ms()+2000;uab_clock_observation_disable(&clock_observation);}memset(s,0,sizeof(*s));s->socket=sn;s->want=32;s->last=now_ms();s->cache_slot=-1;}
+static void stream_stop(void){
+ repair_enabled=false;uab_wired_repair_clear(&repair_history);
+ playback_pacer=(uab_wired_pacer_t){0};uab_sbc_reset();stream.running=stream.prepared=stream.probed=false;uab_audio_tx_clear(&audio_tx);uab_audio_fec_clear(&audio_fec);uab_clock_observation_disable(&clock_observation);clock_anchor.valid=false;uab_udp_destination_reset(&audio_destination);
+}
+static void reset_session(session_t*s){uint8_t sn=s->socket;ota_disconnect(sn);if(owner==sn){owner=-1;owner_until=now_ms()+2000;uab_clock_observation_disable(&clock_observation);}memset(s,0,sizeof(*s));s->socket=sn;s->want=32;s->last=now_ms();s->cache_slot=-1;}
 static void close_session(session_t*s){uint8_t sr=getSn_SR(s->socket);if(sr==SOCK_ESTABLISHED||sr==SOCK_CLOSE_WAIT){if(!s->closing){s->closing=true;s->close_at=now_ms()+500;setSn_CR(s->socket,Sn_CR_DISCON);}}else{close(s->socket);reset_session(s);}}
 static void stop_business(void){ready=false;stream_stop();capture_stop();for(int i=0;i<2;i++){close(sessions[i].socket);reset_session(&sessions[i]);}close(1);close(4);close(7);uab_udp_completion_reset(&udp_completion[1]);uab_udp_completion_reset(&udp_completion[4]);uab_udp_completion_reset(&udp_completion[7]);}
 static void clear_address(void){stop_business();probing=false;lease_probing=false;memset(net.ip,0,4);memset(net.gw,0,4);memset(net.sn,0,4);wizchip_setnetinfo(&net);generation++;lease_seconds=0;}
@@ -306,7 +315,7 @@ static void response(session_t*s,uint32_t id,bool ok,const char*code,const char*
  size_t n=strlen((char*)s->tx+32);memcpy(s->tx,"UABC",4);s->tx[4]=1;s->tx[5]=2;w32(s->tx+8,n);w32(s->tx+12,id);w64(s->tx+16,seq);w64(s->tx+24,boot_id);s->tx_len=32+n;s->tx_at=0;s->tx_deadline=now_ms()+3000;
  if(s->cache_slot>=0){unsigned slot=s->cache_slot;if(n<=256){s->cache[slot].size=n;memcpy(s->cache[slot].json,s->tx+32,n);}else if(ok&&data&&cJSON_GetObjectItemCaseSensitive(data,"session_token")){
    /* Compact STREAM_PREPARE result: bounded cache, no repeated allocation/token. */
-   s->cache[slot].size=UINT16_MAX;uint8_t*p=s->cache[slot].json;w32(p,(uint32_t)uint64_arg(data,"stream_id",0));w32(p+4,(uint32_t)uint64_arg(data,"epoch",0));w64(p+8,uint64_arg(data,"session_token",0));w16(p+16,(uint16_t)number(data,"source_port",AUDIO_PORT));p[18]=cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(data,"waiting_usb"));cJSON*fmt=cJSON_GetObjectItemCaseSensitive(data,"format");w32(p+19,number(fmt,"sample_rate",48000));p[23]=usb_format_code(number(fmt,"bits",16));p[24]=cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(data,"follow_usb"));p[25]=str(data,"fec_mode")&&!strcmp(str(data,"fec_mode"),"xor4");p[26]=uab_codec_id(str(data,"codec"));p[29]=(uint8_t)number(data,"sbc_bitpool",0);p[30]=(uint8_t)number(data,"send_interval_ms",0);p[27]=number(fmt,"channels",2)==1;p[28]=cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(data,"host_active"));
+   s->cache[slot].size=UINT16_MAX;uint8_t*p=s->cache[slot].json;w32(p,(uint32_t)uint64_arg(data,"stream_id",0));w32(p+4,(uint32_t)uint64_arg(data,"epoch",0));w64(p+8,uint64_arg(data,"session_token",0));w16(p+16,(uint16_t)number(data,"source_port",AUDIO_PORT));p[18]=cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(data,"waiting_usb"));cJSON*fmt=cJSON_GetObjectItemCaseSensitive(data,"format");w32(p+19,number(fmt,"sample_rate",48000));p[23]=usb_format_code(number(fmt,"bits",16));p[24]=cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(data,"follow_usb"));p[25]=str(data,"fec_mode")&&!strcmp(str(data,"fec_mode"),"xor4");p[26]=uab_codec_id(str(data,"codec"));p[29]=(uint8_t)number(data,"sbc_bitpool",0);p[30]=(uint8_t)number(data,"send_interval_ms",0);p[31]=cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(data,"wired_repair_v1"));p[27]=number(fmt,"channels",2)==1;p[28]=cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(data,"host_active"));
   }s->cache_slot=-1;}
 }
 static bool take_owner(session_t*s){if(owner<0){owner=s->socket;owner_until=0;}return owner==s->socket;}
@@ -340,7 +349,7 @@ static cJSON* info_json(void){
  cJSON*v=obj();js(v,"state",usb_audio_get_state_name(u.state));ju64(v,"emulation_revision",u.revision);jnum(v,"generation",u.generation);jb(v,"mounted",u.mounted);jb(v,"streaming",u.streaming);jb(v,"suspended",u.suspended);cJSON_AddItemToObject(v,"format",format_json_for(u.sample_rate,u.sample_format));usb_control_notify_status_t ns;usb_control_notify_get_status(&ns);cJSON*notify=obj();jb(notify,"enabled",ns.enabled);jnum(notify,"pending",ns.pending);jnum(notify,"marked",ns.marked);jnum(notify,"scheduled",ns.scheduled);jnum(notify,"completed",ns.completed);jnum(notify,"acknowledged",ns.acknowledged);jnum(notify,"suppressed",ns.suppressed);cJSON_AddItemToObject(d,"control_notify",notify);jnum(v,"alternate_setting",u.alternate_setting);jb(v,"format_selected",u.alternate_setting!=0);jb(v,"hi_res_enabled",u.hi_res_enabled);jnum(v,"formats_mask",u.formats_mask);jb(v,"active_hid_consumer_compat",usb_descriptors_active_hid_compat());js(v,"active_device_profile",usb_profile_name(usb_descriptors_active_profile()));jb(v,"capture_interface_present",usb_profile_has_capture(usb_descriptors_active_profile()));js(v,"protocol","UAC1 / USB Full-Speed");char usb_serial[PICO_UNIQUE_BOARD_ID_SIZE_BYTES*2+1];pico_get_unique_board_id_string(usb_serial,sizeof(usb_serial));js(v,"serial",usb_serial);cJSON_AddItemToObject(d,"usb_control",usb_control_json(&u));cJSON_AddItemToObject(d,"internal_volume",internal_volume_json(&u));cJSON_AddItemToObject(d,"host_control",host_control_json());cJSON_AddItemToObject(d,"usb",v);js(d,"usb_emulation_state",usb_audio_get_state_name(u.state));ju64(d,"emulation_revision",u.revision);cJSON* em=obj();js(em,"state",usb_audio_get_state_name(u.state));ju64(em,"revision",u.revision);jb(em,"auto_start_pending",uab_boot_auto_start_pending());jb(em,"can_modify_usb_config",u.state==USB_AUDIO_STOPPED&&!transaction.pending);js(em,"block_reason",transaction.pending?"USB_CONFIG_BUSY":u.state==USB_AUDIO_STOPPED?"":"USB_EMULATION_NOT_STOPPED");cJSON_AddItemToObject(d,"usb_emulation",em);return d;
 }
 static cJSON* host_control_keys_json(void){cJSON*a=cJSON_CreateArray();for(unsigned i=0;usb_host_control_key_name(i);i++)cJSON_AddItemToArray(a,cJSON_CreateString(usb_host_control_key_name(i)));return a;}
-static cJSON* capabilities_json(void){cJSON*d=obj();jb(d,"timed_send_v1",true);jb(d,"firmware_version_query",true);jb(d,"indicator_configuration_supported",true);cJSON*led_modes=cJSON_CreateArray();for(unsigned i=0;i<UAB_INDICATOR_MODE_COUNT;i++)cJSON_AddItemToArray(led_modes,cJSON_CreateString(uab_indicator_mode_name(i)));cJSON_AddItemToObject(d,"indicator_modes",led_modes);jb(d,"clock_observation_v1",true);js(d,"network_backend","w5500_hardware");js(d,"discovery_scope","udp_broadcast_domain");js(d,"usb_speed","full_speed");jnum(d,"uac_version",1);jnum(d,"protocol",1);jnum(d,"max_udp_bytes",1200);jnum(d,"max_endpoint_bytes",772);jb(d,"format_selection_supported",true);jb(d,"output_format_filter_supported",true);jb(d,"internal_volume_control_supported",true);jb(d,"host_volume_keys_supported",true);cJSON_AddItemToObject(d,"host_control_keys",host_control_keys_json());js(d,"host_control_result","accepted_not_player_state");jb(d,"player_state_supported",false);cJSON_AddItemToObject(d,"supported_formats",declared_formats(USB_FORMAT_ALL));jb(d,"hi_res_supported",true);cJSON*codecs=cJSON_CreateArray();cJSON_AddItemToArray(codecs,cJSON_CreateString("pcm"));cJSON_AddItemToArray(codecs,cJSON_CreateString("ima_adpcm"));cJSON_AddItemToArray(codecs,cJSON_CreateString("sbc"));cJSON_AddItemToObject(d,"audio_codecs",codecs);jb(d,"fec_supported",true);js(d,"fec_mode","xor4");jb(d,"capture_supported",usb_profile_has_capture(committed.device_profile));jb(d,"capture_volume_supported",true);jb(d,"hid_consumer_compat_supported",true);cJSON*profiles=cJSON_CreateArray();for(unsigned i=0;i<USB_PROFILE_COUNT;i++)cJSON_AddItemToArray(profiles,cJSON_CreateString(usb_profile_name(i)));cJSON_AddItemToObject(d,"usb_device_profiles",profiles);jb(d,"runtime_status_supported",true);jnum(d,"capture_port",capture_port);cJSON_AddItemToObject(d,"capture_formats",capture_formats_json(USB_MIC_FORMAT_ALL));jb(d,"secure_maintenance",false);jb(d,"udp_broadcast_recovery",true);js(d,"network_config_write_policy","stopped_only");jb(d,"runtime_uac_switch",false);jb(d,"network_configuration",true);jb(d,"usb_configuration",true);jb(d,"usb_emulation_control",true);js(d,"usb_config_write_policy","stopped_only");js(d,"usb_auto_start_policy","power_on");jb(d,"stats_subscription",true);jb(d,"port_configuration",true);jb(d,"udp_port_negotiation_v1",true);jb(d,"factory_reset",false);cJSON*a=cJSON_CreateArray();cJSON_AddItemToArray(a,cJSON_CreateString("dhcp"));cJSON_AddItemToArray(a,cJSON_CreateString("static"));cJSON_AddItemToObject(d,"address_modes",a);cJSON_AddItemToObject(d,"formats",declared_formats(config_formats(&committed)));a=cJSON_CreateArray();cJSON_AddItemToArray(a,cJSON_CreateString("playback"));if(usb_profile_has_capture(committed.device_profile))cJSON_AddItemToArray(a,cJSON_CreateString("capture"));cJSON_AddItemToObject(d,"directions",a);return d;}
+static cJSON* capabilities_json(void){cJSON*d=obj();jb(d,"timed_send_v1",true);jb(d,"firmware_version_query",true);jb(d,"lan_firmware_update_v1",true);jb(d,"indicator_configuration_supported",true);cJSON*led_modes=cJSON_CreateArray();for(unsigned i=0;i<UAB_INDICATOR_MODE_COUNT;i++)cJSON_AddItemToArray(led_modes,cJSON_CreateString(uab_indicator_mode_name(i)));cJSON_AddItemToObject(d,"indicator_modes",led_modes);jb(d,"clock_observation_v1",true);js(d,"network_backend","w5500_hardware");js(d,"discovery_scope","udp_broadcast_domain");js(d,"usb_speed","full_speed");jnum(d,"uac_version",1);jnum(d,"protocol",1);jnum(d,"max_udp_bytes",1200);jnum(d,"max_endpoint_bytes",772);jb(d,"format_selection_supported",true);jb(d,"output_format_filter_supported",true);jb(d,"internal_volume_control_supported",true);jb(d,"host_volume_keys_supported",true);cJSON_AddItemToObject(d,"host_control_keys",host_control_keys_json());js(d,"host_control_result","accepted_not_player_state");jb(d,"player_state_supported",false);cJSON_AddItemToObject(d,"supported_formats",declared_formats(USB_FORMAT_ALL));jb(d,"hi_res_supported",true);cJSON*codecs=cJSON_CreateArray();cJSON_AddItemToArray(codecs,cJSON_CreateString("pcm"));cJSON_AddItemToArray(codecs,cJSON_CreateString("ima_adpcm"));cJSON_AddItemToArray(codecs,cJSON_CreateString("sbc"));cJSON_AddItemToObject(d,"audio_codecs",codecs);jb(d,"fec_supported",true);js(d,"fec_mode","xor4");jb(d,"capture_supported",usb_profile_has_capture(committed.device_profile));jb(d,"capture_volume_supported",true);jb(d,"hid_consumer_compat_supported",true);cJSON*profiles=cJSON_CreateArray();for(unsigned i=0;i<USB_PROFILE_COUNT;i++)cJSON_AddItemToArray(profiles,cJSON_CreateString(usb_profile_name(i)));cJSON_AddItemToObject(d,"usb_device_profiles",profiles);jb(d,"runtime_status_supported",true);jnum(d,"capture_port",capture_port);cJSON_AddItemToObject(d,"capture_formats",capture_formats_json(USB_MIC_FORMAT_ALL));jb(d,"secure_maintenance",false);jb(d,"udp_broadcast_recovery",true);js(d,"network_config_write_policy","stopped_only");jb(d,"runtime_uac_switch",false);jb(d,"network_configuration",true);jb(d,"usb_configuration",true);jb(d,"usb_emulation_control",true);js(d,"usb_config_write_policy","stopped_only");js(d,"usb_auto_start_policy","power_on");jb(d,"stats_subscription",true);jb(d,"port_configuration",true);jb(d,"udp_port_negotiation_v1",true);jb(d,"factory_reset",false);cJSON*a=cJSON_CreateArray();cJSON_AddItemToArray(a,cJSON_CreateString("dhcp"));cJSON_AddItemToArray(a,cJSON_CreateString("static"));cJSON_AddItemToObject(d,"address_modes",a);cJSON_AddItemToObject(d,"formats",declared_formats(config_formats(&committed)));a=cJSON_CreateArray();cJSON_AddItemToArray(a,cJSON_CreateString("playback"));if(usb_profile_has_capture(committed.device_profile))cJSON_AddItemToArray(a,cJSON_CreateString("capture"));cJSON_AddItemToObject(d,"directions",a);return d;}
 static cJSON* config_json(const uab_config_t*c){cJSON*d=obj(),*u=obj(),*n=obj();js(u,"indicator_mode",uab_indicator_mode_name(c->indicator_mode));jb(u,"hid_consumer_compat",c->hid_consumer_compat);js(u,"device_profile",usb_profile_name(c->device_profile));js(u,"product_name",c->product);js(u,"manufacturer_name",c->manufacturer);js(u,"playback_name",c->playback);jb(u,"hi_res_enabled",c->hi_res_enabled);jnum(u,"formats_mask",config_formats(c));jnum(u,"capture_formats_mask",c->capture_formats_mask?c->capture_formats_mask:USB_MIC_DEFAULT_MASK);cJSON_AddItemToObject(u,"capture_declared_formats",capture_formats_json(c->capture_formats_mask?c->capture_formats_mask:USB_MIC_DEFAULT_MASK));cJSON_AddItemToObject(u,"format",format_json_for(48000,1));cJSON_AddItemToObject(u,"declared_formats",declared_formats(config_formats(c)));cJSON_AddItemToObject(d,"usb",u);js(n,"mode",c->mode?"static":"dhcp");jip(n,"ip",c->ip);jip(n,"mask",c->mask);jip(n,"gateway",c->gateway);jip(n,"dns",c->dns);unsigned prefix=0;for(int i=0;i<4;i++)for(int b=0;b<8;b++)if(c->mask[i]&(1u<<b))prefix++;jnum(n,"prefix_length",prefix);cJSON_AddItemToObject(d,"network",n);ju64(d,"config_revision",c->revision);ju64(d,"revision",c->revision);return d;}
 static bool parse_ip(const char*s,uint8_t*out){unsigned a,b,c,d;char trailing;if(!s||sscanf(s,"%u.%u.%u.%u%c",&a,&b,&c,&d,&trailing)!=4||a>255||b>255||c>255||d>255)return false;out[0]=a;out[1]=b;out[2]=c;out[3]=d;return true;}
 static bool usable_ip(uint32_t x){unsigned first=x>>24;return first&&first!=127&&first<224&&(x>>16)!=0xa9fe;}
@@ -395,7 +404,7 @@ static void discovery_receive(const uint8_t*m,size_t n,const uint8_t*peer,uint16
   if(reused_id){code=18;reason="REQUEST_ID_REUSED";}
   else if(r64(fields[0])!=config_revision){code=8;reason="REVISION_CONFLICT";}
   else if(free_cache<0){code=7;reason="RESOURCE_LIMIT";}
-  else if(owner>=0){code=9;reason="BUSY_OWNER";}
+  else if(owner>=0||ota_busy()){code=9;reason="BUSY_OWNER";}
   else if(type==3){
    if(transaction.pending){code=26;reason="USB_CONFIG_BUSY";}
    else if(!fields[2]||(fields[2][0]!=1&&fields[2][0]!=2)){code=5;reason="INVALID_FIELD";}
@@ -432,19 +441,35 @@ static void execute(session_t*s){
   s->connected=true;s->last_id=id;s->rx_seq=s->tx_seq=0;cJSON*d=obj();js(d,"device_id",device_hex);ju64(d,"boot_id",boot_id);jnum(d,"protocol",1);js(d,"connection_mode","open");js(d,"firmware_version",VERSION);jb(d,"owner",take_owner(s));
   response(s,id,true,"OK","Connected",d,0);return;
  }
- bool read_only=!strcmp(op,"GET_INFO")||!strcmp(op,"GET_FIRMWARE_VERSION")||!strcmp(op,"GET_CAPABILITIES")||!strcmp(op,"GET_CONFIG")||!strcmp(op,"GET_STATS")||!strcmp(op,"GET_STATUS")||!strcmp(op,"GET_OPERATION");
+ bool read_only=!strcmp(op,"OTA_INFO")||!strcmp(op,"GET_INFO")||!strcmp(op,"GET_FIRMWARE_VERSION")||!strcmp(op,"GET_CAPABILITIES")||!strcmp(op,"GET_CONFIG")||!strcmp(op,"GET_STATS")||!strcmp(op,"GET_STATUS")||!strcmp(op,"GET_OPERATION");
  uint8_t digest[32];uab_sha256(s->rx+32,n,digest);if(ready)audio_poll();int cache_slot=-1;
  for(int i=0;i<32;i++){if(s->cache[i].expires<=now_ms()){if(cache_slot<0)cache_slot=i;continue;}if(s->cache[i].id==id){if(!uab_equal(digest,s->cache[i].digest,32)){response(s,id,false,"REQUEST_ID_REUSED","Request id has different contents",NULL,++s->tx_seq);return;}
-   if(s->cache[i].size==UINT16_MAX){const uint8_t*p=s->cache[i].json;cJSON*d=obj();jnum(d,"stream_id",r32(p));jnum(d,"epoch",r32(p+4));ju64(d,"session_token",r64(p+8));jnum(d,"source_port",r16(p+16));jnum(d,"packet_frames",uab_packet_frames(p[26],r32(p+19)));if(p[26]==UAB_CODEC_SBC)jnum(d,"sbc_bitpool",p[29]);if(p[27]){usb_mic_status_t m={.rate=r32(p+19),.bits=p[23]==2?24:16};cJSON_AddItemToObject(d,"format",capture_format_json(&m));jb(d,"host_active",p[28]);response(s,id,true,"OK","OK",d,++s->tx_seq);return;}cJSON_AddItemToObject(d,"format",format_json_for(r32(p+19),p[23]));jb(d,"waiting_usb",p[18]);jb(d,"follow_usb",p[24]);js(d,"fec_mode",p[25]?"xor4":"none");js(d,"codec",uab_codec_name(p[26]));if(p[30])jnum(d,"send_interval_ms",p[30]);response(s,id,true,"OK","OK",d,++s->tx_seq);return;}
+   if(s->cache[i].size==UINT16_MAX){const uint8_t*p=s->cache[i].json;cJSON*d=obj();jnum(d,"stream_id",r32(p));jnum(d,"epoch",r32(p+4));ju64(d,"session_token",r64(p+8));jnum(d,"source_port",r16(p+16));jnum(d,"packet_frames",uab_packet_frames(p[26],r32(p+19)));if(p[26]==UAB_CODEC_SBC)jnum(d,"sbc_bitpool",p[29]);if(p[27]){usb_mic_status_t m={.rate=r32(p+19),.bits=p[23]==2?24:16};cJSON_AddItemToObject(d,"format",capture_format_json(&m));jb(d,"host_active",p[28]);response(s,id,true,"OK","OK",d,++s->tx_seq);return;}cJSON_AddItemToObject(d,"format",format_json_for(r32(p+19),p[23]));jb(d,"waiting_usb",p[18]);jb(d,"follow_usb",p[24]);js(d,"fec_mode",p[25]?"xor4":"none");js(d,"codec",uab_codec_name(p[26]));if(p[30])jnum(d,"send_interval_ms",p[30]);if(p[31])jb(d,"wired_repair_v1",true);response(s,id,true,"OK","OK",d,++s->tx_seq);return;}
    if(!s->cache[i].size){response(s,id,false,"RESOURCE_LIMIT","Cached result unavailable; query operation",NULL,++s->tx_seq);return;}memset(s->tx,0,32);memcpy(s->tx,"UABC",4);s->tx[4]=1;s->tx[5]=2;w32(s->tx+8,s->cache[i].size);w32(s->tx+12,id);w64(s->tx+16,++s->tx_seq);w64(s->tx+24,boot_id);memcpy(s->tx+32,s->cache[i].json,s->cache[i].size);s->tx_len=32+s->cache[i].size;s->tx_at=0;s->tx_deadline=now_ms()+3000;return;}}
  if(id<=s->last_id){response(s,id,false,"REQUEST_ID_REUSED","Use a new monotonically increasing request id",NULL,++s->tx_seq);return;}s->last_id=id;
  if(!read_only&&!take_owner(s)){response(s,id,false,"BUSY_OWNER","Another client owns control",NULL,++s->tx_seq);return;}
   // Volume is a latest-value runtime control, not a persistent transaction.
   // Continuous dragging must not exhaust the 32-entry / 60-second result cache.
   // Ownership, increasing request IDs and sequence validation still apply.
-  if(!read_only&&strcmp(op,"SET_SEND_INTERVAL")&&strcmp(op,"SET_CLOCK_OBSERVATION")&&strcmp(op,"STREAM_KEEPALIVE")&&strcmp(op,"CAPTURE_KEEPALIVE")&&strcmp(op,"SET_INTERNAL_VOLUME")&&strcmp(op,"USB_SET_CAPTURE_VOLUME")&&strcmp(op,"USB_HOST_KEY")){if(cache_slot<0){response(s,id,false,"RESOURCE_LIMIT","Retry with a new id after cache expires",NULL,++s->tx_seq);return;}s->cache_slot=cache_slot;s->cache[cache_slot].id=id;s->cache[cache_slot].expires=now_ms()+60000;s->cache[cache_slot].size=0;memcpy(s->cache[cache_slot].digest,digest,32);}
+  if(!read_only&&strcmp(op,"OTA_WRITE")&&strcmp(op,"SET_SEND_INTERVAL")&&strcmp(op,"SET_CLOCK_OBSERVATION")&&strcmp(op,"STREAM_KEEPALIVE")&&strcmp(op,"CAPTURE_KEEPALIVE")&&strcmp(op,"SET_INTERNAL_VOLUME")&&strcmp(op,"USB_SET_CAPTURE_VOLUME")&&strcmp(op,"USB_HOST_KEY")){if(cache_slot<0){response(s,id,false,"RESOURCE_LIMIT","Retry with a new id after cache expires",NULL,++s->tx_seq);return;}s->cache_slot=cache_slot;s->cache[cache_slot].id=id;s->cache[cache_slot].expires=now_ms()+60000;s->cache[cache_slot].size=0;memcpy(s->cache[cache_slot].digest,digest,32);}
  cJSON*d=NULL;const char*code="OK",*message="OK";bool ok=true;usb_audio_status_t u;usb_audio_get_status(&u);
- if(!strcmp(op,"GET_INFO"))d=info_json();
+ if(!strncmp(op,"OTA_",4)){
+  const char *error=NULL;
+  if(!strcmp(op,"OTA_INFO")){
+   d=obj();jnum(d,"protocol",1);js(d,"board_model",MODEL);js(d,"version",VERSION);
+   const char *reason;jnum(d,"slot",ota_inspect_slot(&reason));js(d,"layout_status",reason);
+   jnum(d,"chunk_bytes",2048);jb(d,"trial_pending",ota_waiting_for_trial());jb(d,"signed_restore_v1",true);
+  }else if(!strcmp(op,"OTA_BEGIN")||!strcmp(op,"OTA_RESTORE")){
+   if(transaction.pending||stream.running||capture.running||reboot_at||ota_waiting_for_trial())error="OTA_BUSY";
+   else error=ota_begin_signed(s->socket,str(args,"header"),now_ms(),!strcmp(op,"OTA_RESTORE"));
+  }else if(!strcmp(op,"OTA_WRITE"))error=ota_write(s->socket,number(args,"offset",-1),str(args,"hex"),now_ms());
+  else if(!strcmp(op,"OTA_FINISH"))error=ota_finish(s->socket,now_ms());
+  else error="NOT_IMPLEMENTED";
+  if(error){ok=false;code=error;message="Firmware update request rejected";}
+  else if(!d)d=obj();
+ }
+ else if(ota_busy()&&!read_only){ok=false;code="OTA_BUSY";message="Firmware update in progress";}
+ else if(!strcmp(op,"GET_INFO"))d=info_json();
  else if(!strcmp(op,"GET_STATUS")){d=obj();usb_audio_status_t q;usb_audio_get_status(&q);cJSON*u=obj();js(u,"state",usb_audio_get_state_name(q.state));jb(u,"streaming",q.streaming);jb(u,"mounted",q.mounted);jb(u,"suspended",q.suspended);jb(u,"active_hid_consumer_compat",usb_descriptors_active_hid_compat());js(u,"active_device_profile",usb_profile_name(usb_descriptors_active_profile()));jb(u,"capture_interface_present",usb_profile_has_capture(usb_descriptors_active_profile()));js(u,"link_speed",q.mounted?"Full-Speed / 12 Mbit/s":"尚未握手");jb(u,"format_selected",q.alternate_setting!=0);jnum(u,"alternate_setting",q.alternate_setting);jnum(u,"formats_mask",q.formats_mask);cJSON_AddItemToObject(u,"format",format_json_for(q.sample_rate,q.sample_format));cJSON_AddItemToObject(d,"usb",u);cJSON*em=obj();js(em,"state",usb_audio_get_state_name(q.state));ju64(em,"revision",q.revision);cJSON_AddItemToObject(d,"usb_emulation",em);cJSON_AddItemToObject(d,"usb_control",usb_control_json(&q));cJSON_AddItemToObject(d,"internal_volume",internal_volume_json(&q));cJSON_AddItemToObject(d,"host_control",host_control_json());cJSON_AddItemToObject(d,"capture",capture_json());}
  else if(!strcmp(op,"GET_FIRMWARE_VERSION"))d=firmware_json();
  else if(!strcmp(op,"GET_CAPABILITIES"))d=capabilities_json();
@@ -463,7 +488,7 @@ static void execute(session_t*s){
   else if(u.state!=USB_AUDIO_STOPPED){ok=false;code="USB_EMULATION_NOT_STOPPED";message="Stop USB emulation before flash commit";}
   else{transaction.candidate.revision=config_revision+1;if(!uab_config_save(&transaction.candidate)){ok=false;code="STORAGE_ERROR";message="Configuration was not committed";rollback_transaction();}else{committed=transaction.candidate;active=committed;config_revision=committed.revision;usb_audio_set_names(committed.product,committed.manufacturer,committed.playback);usb_descriptor_options_t options={config_formats(&committed),committed.capture_formats_mask?committed.capture_formats_mask:USB_MIC_DEFAULT_MASK,committed.device_profile,committed.hid_consumer_compat};usb_audio_apply_descriptor_options(&options);uab_indicator_set_mode(committed.indicator_mode);transaction.pending=false;transaction.final_stage="COMMITTED";d=obj();js(d,"stage","COMMITTED");ju64(d,"config_revision",config_revision);}}
  }
- else if(!strcmp(op,"GET_STATS")){if(ready)audio_poll();d=obj();cJSON_AddItemToObject(d,"capture",capture_json());cJSON_AddItemToObject(d,"clock_observation",clock_observation_json());jnum(d,"audio_packets_sent",audio_sent);jnum(d,"send_interval_ms",stream.running?playback_pacer.interval_us/1000u:0);jnum(d,"audio_packets_dropped",audio_dropped);jnum(d,"audio_busy_retries",audio_busy_retries);jnum(d,"audio_pending_expired",audio_pending_expired);jnum(d,"invalid_packets",invalid_packets);jnum(d,"dhcp_attempts",dhcp_attempts);jnum(d,"network_generation",generation);jnum(d,"poll_max_us",poll_max_us);jnum(d,"stream_poll_max_us",stream_poll_max_us);jnum(d,"stream_control_max_us",stream_control_max_us);jnum(d,"stream_events_max_us",stream_events_max_us);jnum(d,"stream_raw_max_us",stream_raw_max_us);jnum(d,"usb_rx_bytes",u.rx_bytes);jnum(d,"usb_queue_drops",u.queue_drops);jnum(d,"usb_expired_frames",u.expired_frames);jnum(d,"usb_obsolete_frames",u.obsolete_frames);jnum(d,"audio_send_completions",udp_completed[1]);jnum(d,"audio_send_timeouts",udp_timeouts[1]);jnum(d,"spi_actual_hz",spi_actual_hz);js(d,"audio_codec",uab_codec_name(stream.codec));jnum(d,"audio_encode_max_us",audio_encode_max_us);jnum(d,"audio_pcm_bytes",audio_pcm_bytes);jnum(d,"audio_wire_bytes",audio_wire_bytes);jnum(d,"fec_packets_sent",fec_packets_sent);jnum(d,"fec_packets_expired",fec_packets_expired);jnum(d,"fec_skipped_for_audio",fec_skipped_for_audio);jnum(d,"udp_software_timeouts",udp_software_timeouts);jnum(d,"usb_irq_section_max_us",u.irq_section_max_us);jnum(d,"usb_unity_gain_blocks",u.unity_gain_blocks);jnum(d,"usb_muted_blocks",u.muted_blocks);jnum(d,"usb_scaled_blocks",u.scaled_blocks);jnum(d,"usb_fifo_phase_waits",u.fifo_phase_waits);jnum(d,"usb_fifo_phase_wait_max_us",u.fifo_phase_wait_max_us);jnum(d,"usb_queue_peak_blocks",u.queue_peak_blocks);jnum(d,"usb_block_age_max_us",u.block_age_max_us);jnum(d,"usb_feedback_q16",u.feedback_q16);jnum(d,"usb_feedback_min_q16",u.feedback_min_q16==UINT32_MAX?0:u.feedback_min_q16);jnum(d,"usb_feedback_max_q16",u.feedback_max_q16);jnum(d,"usb_feedback_average_bytes",u.feedback_average_bytes);jnum(d,"usb_feedback_threshold_bytes",u.feedback_threshold_bytes);cJSON*hist=cJSON_CreateArray();for(unsigned bin=0;bin<16;bin++)cJSON_AddItemToArray(hist,cJSON_CreateNumber(u.fifo_generation_histogram[bin]));cJSON_AddItemToObject(d,"usb_fifo_generation_histogram",hist);jnum(d,"usb_underruns",u.underruns);jnum(d,"usb_generation",u.generation);jnum(d,"usb_consumed_frames",u.consumed_frames);jnum(d,"usb_resyncs",u.resyncs);jnum(d,"usb_peak_fifo",u.peak_fifo);jnum(d,"usb_max_service_us",u.max_service_us);jnum(d,"usb_max_stream_service_us",u.max_stream_service_us);jnum(d,"usb_fifo_bytes",u.fifo_bytes);jnum(d,"usb_control_revision",u.control_revision);cJSON*fd=obj();jnum(fd,"rx_max_gap_us",u.rx_max_gap_us);jnum(fd,"rx_last_packet_bytes",u.rx_last_packet_bytes);jnum(fd,"min_consume_fifo_bytes",u.min_consume_fifo_bytes==UINT32_MAX?0:u.min_consume_fifo_bytes);jnum(fd,"last_underrun_available_bytes",u.last_underrun_available_bytes);jnum(fd,"last_underrun_read_bytes",u.last_underrun_read_bytes);jnum(fd,"last_underrun_wanted_bytes",u.last_underrun_wanted_bytes);jnum(fd,"last_underrun_rx_gap_us",u.last_underrun_rx_gap_us);jnum(fd,"last_underrun_service_gap_us",u.last_underrun_service_gap_us);jnum(fd,"last_underrun_at_us",u.last_underrun_at_us);cJSON_AddItemToObject(d,"usb_fifo_diagnostics",fd);uab_watchdog_status_t w;uab_watchdog_get_status(&w);jnum(d,"core1_max_gap_us",w.core1_max_gap_us);jnum(d,"watchdog_feed_count",w.feed_count);jb(d,"watchdog_timeout_reboot",w.timeout_reboot);jb(d,"stream_running",stream.running);cJSON_AddItemToObject(d,"usb_control",usb_control_json(&u));cJSON_AddItemToObject(d,"internal_volume",internal_volume_json(&u));cJSON_AddItemToObject(d,"host_control",host_control_json());cJSON_AddItemToObject(d,"usb_format",format_json_for(u.sample_rate,u.sample_format));ju64(d,"sampled_at_us64",time_us_64());}
+ else if(!strcmp(op,"GET_STATS")){if(ready)audio_poll();d=obj();cJSON_AddItemToObject(d,"capture",capture_json());cJSON_AddItemToObject(d,"clock_observation",clock_observation_json());jnum(d,"audio_packets_sent",audio_sent);jnum(d,"wired_repair_requests",repair_requests);jnum(d,"wired_repair_sent",repair_sent);jnum(d,"send_interval_ms",stream.running?playback_pacer.interval_us/1000u:0);jnum(d,"audio_packets_dropped",audio_dropped);jnum(d,"audio_busy_retries",audio_busy_retries);jnum(d,"audio_pending_expired",audio_pending_expired);jnum(d,"invalid_packets",invalid_packets);jnum(d,"dhcp_attempts",dhcp_attempts);jnum(d,"network_generation",generation);jnum(d,"poll_max_us",poll_max_us);jnum(d,"stream_poll_max_us",stream_poll_max_us);jnum(d,"stream_control_max_us",stream_control_max_us);jnum(d,"stream_events_max_us",stream_events_max_us);jnum(d,"stream_raw_max_us",stream_raw_max_us);jnum(d,"usb_rx_bytes",u.rx_bytes);jnum(d,"usb_queue_drops",u.queue_drops);jnum(d,"usb_expired_frames",u.expired_frames);jnum(d,"usb_obsolete_frames",u.obsolete_frames);jnum(d,"audio_send_completions",udp_completed[1]);jnum(d,"audio_send_timeouts",udp_timeouts[1]);jnum(d,"spi_actual_hz",spi_actual_hz);js(d,"audio_codec",uab_codec_name(stream.codec));jnum(d,"audio_encode_max_us",audio_encode_max_us);jnum(d,"audio_pcm_bytes",audio_pcm_bytes);jnum(d,"audio_wire_bytes",audio_wire_bytes);jnum(d,"fec_packets_sent",fec_packets_sent);jnum(d,"fec_packets_expired",fec_packets_expired);jnum(d,"fec_skipped_for_audio",fec_skipped_for_audio);jnum(d,"udp_software_timeouts",udp_software_timeouts);jnum(d,"usb_irq_section_max_us",u.irq_section_max_us);jnum(d,"usb_unity_gain_blocks",u.unity_gain_blocks);jnum(d,"usb_muted_blocks",u.muted_blocks);jnum(d,"usb_scaled_blocks",u.scaled_blocks);jnum(d,"usb_fifo_phase_waits",u.fifo_phase_waits);jnum(d,"usb_fifo_phase_wait_max_us",u.fifo_phase_wait_max_us);jnum(d,"usb_queue_peak_blocks",u.queue_peak_blocks);jnum(d,"usb_block_age_max_us",u.block_age_max_us);jnum(d,"usb_feedback_q16",u.feedback_q16);jnum(d,"usb_feedback_min_q16",u.feedback_min_q16==UINT32_MAX?0:u.feedback_min_q16);jnum(d,"usb_feedback_max_q16",u.feedback_max_q16);jnum(d,"usb_feedback_average_bytes",u.feedback_average_bytes);jnum(d,"usb_feedback_threshold_bytes",u.feedback_threshold_bytes);cJSON*hist=cJSON_CreateArray();for(unsigned bin=0;bin<16;bin++)cJSON_AddItemToArray(hist,cJSON_CreateNumber(u.fifo_generation_histogram[bin]));cJSON_AddItemToObject(d,"usb_fifo_generation_histogram",hist);jnum(d,"usb_underruns",u.underruns);jnum(d,"usb_generation",u.generation);jnum(d,"usb_consumed_frames",u.consumed_frames);jnum(d,"usb_resyncs",u.resyncs);jnum(d,"usb_peak_fifo",u.peak_fifo);jnum(d,"usb_max_service_us",u.max_service_us);jnum(d,"usb_max_stream_service_us",u.max_stream_service_us);jnum(d,"usb_fifo_bytes",u.fifo_bytes);jnum(d,"usb_control_revision",u.control_revision);cJSON*fd=obj();jnum(fd,"rx_max_gap_us",u.rx_max_gap_us);jnum(fd,"rx_last_packet_bytes",u.rx_last_packet_bytes);jnum(fd,"min_consume_fifo_bytes",u.min_consume_fifo_bytes==UINT32_MAX?0:u.min_consume_fifo_bytes);jnum(fd,"last_underrun_available_bytes",u.last_underrun_available_bytes);jnum(fd,"last_underrun_read_bytes",u.last_underrun_read_bytes);jnum(fd,"last_underrun_wanted_bytes",u.last_underrun_wanted_bytes);jnum(fd,"last_underrun_rx_gap_us",u.last_underrun_rx_gap_us);jnum(fd,"last_underrun_service_gap_us",u.last_underrun_service_gap_us);jnum(fd,"last_underrun_at_us",u.last_underrun_at_us);cJSON_AddItemToObject(d,"usb_fifo_diagnostics",fd);uab_watchdog_status_t w;uab_watchdog_get_status(&w);jnum(d,"core1_max_gap_us",w.core1_max_gap_us);jnum(d,"watchdog_feed_count",w.feed_count);jb(d,"watchdog_timeout_reboot",w.timeout_reboot);jb(d,"stream_running",stream.running);cJSON_AddItemToObject(d,"usb_control",usb_control_json(&u));cJSON_AddItemToObject(d,"internal_volume",internal_volume_json(&u));cJSON_AddItemToObject(d,"host_control",host_control_json());cJSON_AddItemToObject(d,"usb_format",format_json_for(u.sample_rate,u.sample_format));ju64(d,"sampled_at_us64",time_us_64());}
  else if(!strcmp(op,"USB_SET_FORMATS")){
   int mask=number(args,"formats_mask",0);uint32_t configured=config_formats(&committed);
   if(transaction.pending){ok=false;code="USB_CONFIG_BUSY";}
@@ -507,7 +532,7 @@ static void execute(session_t*s){
  else{capture_stop();capture_port=chosen_port;if(!udp_port_bind(CAPTURE_SOCKET,capture_port)){ok=false;code="UDP_BIND_FAILED";}else{capture.prepared=true;capture.id=get_rand_32()|1;capture.token=get_rand_64()|1;capture.generation=m.generation;capture.keepalive=now_ms();capture.port=(uint16_t)port;memcpy(capture.ip,s->peer,4);capture.balanced=str(args,"priority")&&!strcmp(str(args,"priority"),"balanced");d=obj();jnum(d,"stream_id",capture.id);jnum(d,"epoch",capture.generation);ju64(d,"session_token",capture.token);jnum(d,"source_port",capture_port);jnum(d,"packet_frames",(m.rate+999)/1000);cJSON_AddItemToObject(d,"format",capture_format_json(&m));jb(d,"host_active",m.active);}}}
  else if(!strcmp(op,"CAPTURE_START")){if(!capture.prepared||!capture.probed||uint64_arg(args,"stream_id",0)!=capture.id){ok=false;code="STREAM_NOT_FOUND";}else{capture.running=true;usb_microphone_set_network_enabled(true);capture.keepalive=now_ms();d=capture_json();}}
  else if(!strcmp(op,"CAPTURE_KEEPALIVE")){if(!capture.prepared||uint64_arg(args,"stream_id",0)!=capture.id){ok=false;code="STREAM_NOT_FOUND";}else{capture.keepalive=now_ms();d=capture_json();}}
- else if(!strcmp(op,"CAPTURE_STOP")){if(capture.prepared&&uint64_arg(args,"stream_id",0)!=capture.id){ok=false;code="STREAM_NOT_FOUND";}else capture_stop();}
+ else if(!strcmp(op,"CAPTURE_STOP")){if(!uab_stream_can_stop(capture.prepared,capture.id,uint64_arg(args,"stream_id",0))){ok=false;code="STREAM_NOT_FOUND";}else capture_stop();}
  else if(!strcmp(op,"STREAM_PREPARE")){
   uint8_t codec=uab_codec_id(str(args,"codec"));
   int pool=cJSON_GetObjectItemCaseSensitive(args,"sbc_bitpool")?number(args,"sbc_bitpool",-1):UAB_SBC_DEFAULT_BITPOOL;
@@ -522,7 +547,10 @@ static void execute(session_t*s){
   else if(str(args,"fec_mode")&&strcmp(str(args,"fec_mode"),"none")&&strcmp(str(args,"fec_mode"),"xor4")){ok=false;code="UNSUPPORTED_FEC";message="FEC mode must be none or xor4";}
   else if(!dir||strcmp(dir,"playback")||port<1024||port>65535||number(args,"packet_frames",packet_frames)!=(int)packet_frames||number(f,"sample_rate",0)!=(int)u.sample_rate||number(f,"channels",0)!=2||!fmt||strcmp(fmt,format_name(u.sample_format))){ok=false;code="UNSUPPORTED_FORMAT";message="Request must match the current USB Host format and codec packet frame count";}
   else if(!chosen_port){ok=false;code="UDP_PORT_UNAVAILABLE";message="Invalid, reserved or occupied board UDP port";}
-  else {stream_stop();audio_port=chosen_port;if(!udp_port_bind(1,audio_port)){ok=false;code="UDP_BIND_FAILED";}else{uab_wired_set_interval(&playback_pacer,(unsigned)interval,time_us_32());stream.codec=codec;stream.sbc_bitpool=(uint8_t)pool;stream.follow_usb=cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(args,"follow_usb"));stream.fec_enabled=str(args,"fec_mode")&&!strcmp(str(args,"fec_mode"),"xor4");stream.id=get_rand_32()|1;stream.epoch=u.generation;stream.generation=u.generation;stream.sample_rate=u.sample_rate;stream.sample_format=u.sample_format;stream.token=get_rand_64()|1;stream.sequence=0;stream.port=port;memcpy(stream.ip,s->peer,4);stream.prepared=true;stream.keepalive=now_ms();d=obj();jnum(d,"stream_id",stream.id);jnum(d,"epoch",stream.epoch);ju64(d,"session_token",stream.token);jnum(d,"source_port",audio_port);jnum(d,"packet_frames",packet_frames);if(interval)jnum(d,"send_interval_ms",interval);cJSON_AddItemToObject(d,"format",format_json_for(u.sample_rate,u.sample_format));jb(d,"waiting_usb",!u.streaming);jb(d,"follow_usb",stream.follow_usb);js(d,"fec_mode",stream.fec_enabled?"xor4":"none");js(d,"codec",uab_codec_name(stream.codec));if(stream.codec==UAB_CODEC_SBC)jnum(d,"sbc_bitpool",stream.sbc_bitpool);}}
+  else {stream_stop();audio_port=chosen_port;if(!udp_port_bind(1,audio_port)){ok=false;code="UDP_BIND_FAILED";}else{uab_wired_set_interval(&playback_pacer,(unsigned)interval,time_us_32());stream.codec=codec;stream.sbc_bitpool=(uint8_t)pool;stream.follow_usb=cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(args,"follow_usb"));stream.fec_enabled=str(args,"fec_mode")&&!strcmp(str(args,"fec_mode"),"xor4");
+   repair_enabled=stream.follow_usb&&!stream.fec_enabled&&codec!=UAB_CODEC_SBC&&
+      cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(args,"wired_repair_v1"));
+   stream.id=get_rand_32()|1;stream.epoch=u.generation;stream.generation=u.generation;stream.sample_rate=u.sample_rate;stream.sample_format=u.sample_format;stream.token=get_rand_64()|1;stream.sequence=0;stream.port=port;memcpy(stream.ip,s->peer,4);stream.prepared=true;stream.keepalive=now_ms();d=obj();jnum(d,"stream_id",stream.id);jnum(d,"epoch",stream.epoch);ju64(d,"session_token",stream.token);jnum(d,"source_port",audio_port);jnum(d,"packet_frames",packet_frames);if(interval)jnum(d,"send_interval_ms",interval);if(repair_enabled)jb(d,"wired_repair_v1",true);cJSON_AddItemToObject(d,"format",format_json_for(u.sample_rate,u.sample_format));jb(d,"waiting_usb",!u.streaming);jb(d,"follow_usb",stream.follow_usb);js(d,"fec_mode",stream.fec_enabled?"xor4":"none");js(d,"codec",uab_codec_name(stream.codec));if(stream.codec==UAB_CODEC_SBC)jnum(d,"sbc_bitpool",stream.sbc_bitpool);}}
  }
  else if(!strcmp(op,"STREAM_START")){
   if(!stream.prepared||(!stream.follow_usb&&u.generation!=stream.generation)||uint64_arg(args,"stream_id",0)!=stream.id||uint64_arg(args,"epoch",UINT64_MAX)!=stream.epoch){ok=false;code="STREAM_NOT_FOUND";message="Prepare a new stream";}
@@ -534,7 +562,16 @@ static void execute(session_t*s){
   int ms=number(args,"send_interval_ms",-1);
   if(!stream.running||uint64_arg(args,"stream_id",0)!=stream.id){ok=false;code="STREAM_NOT_FOUND";}
   else if(ms<0||ms>12){ok=false;code="INVALID_ARGUMENT";}
-  else{uab_wired_set_interval(&playback_pacer,(unsigned)ms,time_us_32());d=obj();jnum(d,"send_interval_ms",ms);}
+  else{
+   // Drain the old slot at the transition. Waiting for another full slot
+   // can expire blocks already queued for a long interval.
+   if(playback_pacer.interval_us!=(uint32_t)ms*1000u){
+    uab_wired_set_interval(&playback_pacer,(unsigned)ms,time_us_32());
+    playback_pacer.boundary=usb_audio_published_blocks();
+    playback_pacer.has_boundary=uab_wired_batches(&playback_pacer);
+   }
+   d=obj();jnum(d,"send_interval_ms",ms);
+  }
  }
  else if(!strcmp(op,"SET_CLOCK_OBSERVATION")){
   cJSON*enabled=cJSON_GetObjectItemCaseSensitive(args,"enabled");uab_clock_identity_t id=clock_identity();
@@ -543,7 +580,7 @@ static void execute(session_t*s){
   else if(cJSON_IsTrue(enabled)&&!uab_clock_observation_enable(&clock_observation,&id)){ok=false;code="CLOCK_SERVICE_BUDGET_EXCEEDED";message="Clock work exceeded 100 us; this stream identity is latched off";}
   else{bool enable=cJSON_IsTrue(enabled);if(!enable)uab_clock_observation_disable(&clock_observation);d=obj();jb(d,"enabled",enable);jnum(d,"version",1);ju64(d,"boot_id",id.boot_id);jnum(d,"stream_id",id.stream_id);jnum(d,"epoch",id.epoch);ju64(d,"session_token",id.token);jnum(d,"request_bytes",UAB_CLOCK_PACKET_BYTES);jnum(d,"source_port",audio_port);jnum(d,"max_requests_per_second",4);jnum(d,"max_pending_us",UAB_CLOCK_PENDING_US);}
  }
- else if(!strcmp(op,"STREAM_STOP")){stream_stop();}
+ else if(!strcmp(op,"STREAM_STOP")){if(!uab_stream_can_stop(stream.prepared,stream.id,uint64_arg(args,"stream_id",0))){ok=false;code="STREAM_NOT_FOUND";}else stream_stop();}
  else if(!strcmp(op,"SUBSCRIBE_STATS")){int interval=number(args,"period_ms",number(args,"interval_ms",1000));if(interval!=0&&(interval<500||interval>60000)){ok=false;code="INVALID_FIELD";message="Statistics period must be 0 or 500..60000 ms";}else{s->stats_interval=interval;s->stats_due=now_ms()+interval;d=obj();jnum(d,"period_ms",interval);}}
  else if(!strcmp(op,"STREAM_KEEPALIVE")){if(!stream.prepared||uint64_arg(args,"stream_id",0)!=stream.id){ok=false;code="STREAM_NOT_FOUND";}else stream.keepalive=now_ms();}
  else if(!strcmp(op,"RESET_STATS")){audio_sent=audio_dropped=invalid_packets=poll_max_us=audio_busy_retries=audio_pending_expired=0;uab_clock_observation_reset_stats(&clock_observation);memset(udp_completed,0,sizeof(udp_completed));memset(udp_timeouts,0,sizeof(udp_timeouts));d=obj();js(d,"reset_scope","network_runtime_only");js(d,"usb_counters","boot_lifetime");}else if(!strcmp(op,"REBOOT")){stream_stop();reboot_at=now_ms()+750;d=obj();js(d,"operation_id","reboot");js(d,"stage","ACCEPTED");}else if(!strcmp(op,"IDENTIFY")){int seconds=number(args,"seconds",5);if(seconds<1||seconds>30){ok=false;code="INVALID_FIELD";}else{uab_indicator_identify((unsigned)seconds);}}
@@ -579,7 +616,11 @@ static void capture_poll_core(void){
  usb_mic_status_t m;usb_microphone_get_status(&m);if(capture.running&&m.active&&m.generation==capture.generation){uab_capture_reorder_drain(&capture_reorder,time_us_32(),m.rate/50,2,capture_emit,&m);capture_gaps=capture_reorder.missing_frames;}
  uint8_t ip[4];uint16_t port;int n=udp_receive(CAPTURE_SOCKET,udp_buffer,sizeof(udp_buffer),ip,&port);if(n<=0)return;
  if(!capture.prepared){capture_stale++;return;}if(port!=capture.port||memcmp(ip,capture.ip,4)||n<48||memcmp(udp_buffer,"UABM",4)||udp_buffer[4]!=1||udp_buffer[5]!=48||r16(udp_buffer+38)){capture_invalid++;return;}if(r32(udp_buffer+8)!=capture.id||r32(udp_buffer+12)!=capture.generation||r64(udp_buffer+40)!=capture.token){capture_stale++;return;}
- if(r16(udp_buffer+6)==8&&n==48){capture.probed=udp_send(CAPTURE_SOCKET,udp_buffer,48,ip,port);return;}
+ if(r16(udp_buffer+6)==8){
+  if(!uab_probe_valid(udp_buffer,n,"UABM")){capture_invalid++;return;}
+  if(!capture.running&&udp_send(CAPTURE_SOCKET,udp_buffer,48,ip,port))capture.probed=true;
+  return;
+ }
  unsigned bytes=m.bits/8,frames=r16(udp_buffer+32);uint32_t seq=r32(udp_buffer+16);uint64_t index=r64(udp_buffer+20);
  if(!capture.running||r16(udp_buffer+6)||udp_buffer[34]!=1||udp_buffer[35]!=(m.bits==24?2:1)||r32(udp_buffer+28)!=m.rate||!frames||frames>(m.rate+999)/1000||index>UINT64_MAX-frames||r16(udp_buffer+36)!=frames*bytes||n!=48+(int)(frames*bytes)){capture_invalid++;return;}
  capture_received++;if(!m.active||m.generation!=capture.generation)return;
@@ -594,7 +635,11 @@ static bool audio_flush_pending(void){
  uint16_t original_length=audio_tx.length;
  uint32_t now=time_us_32();
  uab_audio_tx_result_t result=uab_audio_tx_poll_deadline(&audio_tx,now,stream.generation,stream.id,stream.token,audio_submit,NULL,uab_wired_deadline(&playback_pacer,now));
- if(result==UAB_TX_SENT){audio_sent++;if(stream.fec_enabled)uab_audio_fec_push(&audio_fec,audio_tx.packet,original_length,time_us_32());}
+ if(result==UAB_TX_SENT){
+  audio_sent++;
+  if(repair_enabled)uab_wired_remember(&repair_history,r32(audio_tx.packet+16),audio_tx.packet,original_length,time_us_64());
+  if(stream.fec_enabled)uab_audio_fec_push(&audio_fec,audio_tx.packet,original_length,time_us_32());
+ }
  else if(result==UAB_TX_EXPIRED){audio_dropped++;audio_pending_expired++;}
  else if(result==UAB_TX_WAITING){audio_busy_retries++;return false;}
  return true;
@@ -607,9 +652,9 @@ static void audio_poll(void){
  if(stream.prepared&&status.state!=USB_AUDIO_RUNNING)stream_stop();
  if(stream.prepared&&status.generation!=stream.generation){
   if(!stream.follow_usb)stream_stop();
-  else if((int32_t)(status.generation-stream.generation)>0){uab_audio_tx_clear(&audio_tx);uab_audio_fec_clear(&audio_fec);stream.generation=status.generation;uab_clock_observation_disable(&clock_observation);clock_anchor.valid=false;}
+  else if((int32_t)(status.generation-stream.generation)>0){uab_audio_tx_clear(&audio_tx);uab_audio_fec_clear(&audio_fec);uab_wired_repair_clear(&repair_history);stream.generation=status.generation;uab_clock_observation_disable(&clock_observation);clock_anchor.valid=false;}
  }
- if(stream.running && playback_pacer.interval_us && uab_send_slot_due(time_us_32(),&playback_pacer.next_us,playback_pacer.interval_us)){
+ if(stream.running && uab_wired_batches(&playback_pacer) && uab_send_slot_due(time_us_32(),&playback_pacer.next_us,playback_pacer.interval_us)){
   playback_pacer.boundary=usb_audio_published_blocks();
   playback_pacer.has_boundary=true;
  }
@@ -620,13 +665,26 @@ static void audio_poll(void){
  bool defer_clock_rx=clock_observation.enabled&&!uab_clock_observation_rx_admitted(audio_tx.length!=0,audio_fec.ready,eligible_audio_blocks());
  if(defer_clock_rx)clock_observation.rx_audio_priority_deferrals++;
  uint8_t ip[4];uint16_t port;uint32_t udp_read_began=clock_observation.enabled&&!defer_clock_rx?time_us_32():0;int n=defer_clock_rx?0:audio_udp_receive(udp_buffer,sizeof(udp_buffer),ip,&port,udp_read_began);
- if(n){if(n>=4&&!memcmp(udp_buffer,"UABT",4)){
+ if(n){if(n==28&&!memcmp(udp_buffer,"UABR",4)){
+   // Reply only to the negotiated destination, never to an address in the request.
+   if(repair_enabled && stream.running && owner>=0 && !memcmp(ip,stream.ip,4) && port==stream.port &&
+      udp_buffer[4]==1 && !r16(udp_buffer+6) && r32(udp_buffer+8)==stream.id &&
+      r32(udp_buffer+12)==stream.generation && r64(udp_buffer+20)==stream.token){
+    if(uab_wired_request(&repair_history,r32(udp_buffer+16),udp_buffer[5],time_us_64()))repair_requests++;
+   }else invalid_packets++;
+  }else if(n>=4&&!memcmp(udp_buffer,"UABT",4)){
    uint64_t b2=time_us_64();uint32_t began=clock_observation.enabled?udp_read_began:time_us_32(),validate_began=time_us_32();
    if(!clock_receive_budget)clock_observation.skipped++;
    else{clock_receive_budget--;uab_clock_observation_receive_from(&clock_observation,udp_buffer,(size_t)n,b2,stream.running&&!memcmp(ip,stream.ip,4)&&port==stream.port,owner>=0);}
    uint32_t validation=time_us_32()-validate_began;if(validation>clock_observation.rx_validate_max_us)clock_observation.rx_validate_max_us=validation;
    uab_clock_observation_record_work_phase(&clock_observation,time_us_32()-began,UAB_CLOCK_BUDGET_RX);
-  }else if(n==48&&!memcmp(udp_buffer,"UABA",4)&&udp_buffer[4]==1&&udp_buffer[5]==48&&r16(udp_buffer+6)==8&&stream.prepared&&!memcmp(ip,stream.ip,4)&&port==stream.port&&r32(udp_buffer+8)==stream.id&&r32(udp_buffer+12)==stream.epoch&&r64(udp_buffer+40)==stream.token&&r32(udp_buffer+16)==0&&r64(udp_buffer+20)==0&&r64(udp_buffer+28)==0&&r32(udp_buffer+36)==0){stream.probed=udp_send_kind(1,udp_buffer,48,ip,port,UAB_UDP_PROBE);}else invalid_packets++;}
+  }else if(stream.prepared&&uab_probe_valid(udp_buffer,n,"UABA")&&!memcmp(ip,stream.ip,4)&&port==stream.port&&
+           r32(udp_buffer+8)==stream.id&&r32(udp_buffer+12)==stream.epoch&&r64(udp_buffer+40)==stream.token){
+   // A retry can arrive while the previous echo is still in flight. A
+   // busy socket must not revoke a successful probe or displace live audio.
+   if(!stream.running&&udp_send_kind(1,udp_buffer,48,ip,port,UAB_UDP_PROBE))stream.probed=true;
+  }else invalid_packets++;
+ }
  if(stream.prepared&&now_ms()-stream.keepalive>5000)stream_stop();
  if(owner<0&&owner_until&&now_ms()>owner_until){stream_stop();owner_until=0;}
  if(!audio_flush_pending())return;
@@ -635,7 +693,7 @@ static void audio_poll(void){
   unsigned waiting=eligible_audio_blocks();
   // A timed batch naturally has several primaries ready. Give fresh parity a
   // chance to acquire the socket after SENDOK, then yield to waiting audio.
-  if(playback_pacer.interval_us && (uint32_t)(now-audio_fec.ready_us)<1000u)waiting=0;
+  if(uab_wired_batches(&playback_pacer) && (uint32_t)(now-audio_fec.ready_us)<1000u)waiting=0;
   uab_fec_action_t action=uab_audio_fec_schedule(&audio_fec,now,waiting);
   if(action==UAB_FEC_EXPIRED)fec_packets_expired++;
   else if(action==UAB_FEC_YIELD_TO_AUDIO)fec_skipped_for_audio++;
@@ -644,7 +702,7 @@ static void audio_poll(void){
    audio_fec.ready=false;fec_packets_sent++;
   }
  }
- bool paced=stream.running&&playback_pacer.interval_us;
+ bool paced=stream.running&&uab_wired_batches(&playback_pacer);
  unsigned boundary=paced?playback_pacer.boundary:usb_audio_published_blocks();
  usb_audio_block_t block;
  for(int i=0;i<4 && (!paced||playback_pacer.has_boundary) &&
@@ -654,7 +712,7 @@ static void audio_poll(void){
    if(!stream.follow_usb){stream_stop();continue;}
    // Core 0 can publish a block before the next status snapshot is visible.
    if((int32_t)(block.generation-stream.generation)<0)continue;
-   uab_audio_tx_clear(&audio_tx);uab_audio_fec_clear(&audio_fec);stream.generation=block.generation;uab_clock_observation_disable(&clock_observation);clock_anchor.valid=false;
+   uab_audio_tx_clear(&audio_tx);uab_audio_fec_clear(&audio_fec);uab_wired_repair_clear(&repair_history);stream.generation=block.generation;uab_clock_observation_disable(&clock_observation);clock_anchor.valid=false;
   }
   // The producer publishes all block fields before write_index release. This
   // local copy is complete before read_index release permits slot reuse; Core 1
@@ -675,6 +733,15 @@ static void audio_poll(void){
   }else if(!uab_audio_tx_prepare_codec(&audio_tx,&block,stream.id,packet_epoch,seq,stream.token,stream.codec)){audio_dropped++;continue;}
   uint32_t encode_us=time_us_32()-encode_at;if(encode_us>audio_encode_max_us)audio_encode_max_us=encode_us;audio_pcm_bytes+=payload;audio_wire_bytes+=audio_tx.length;
    if(!audio_flush_pending()||audio_fec.ready)break;
+ }
+ // A free transmit opportunity may carry one old primary. Live audio has
+ // priority. A busy socket leaves the cursor in place until the deadline.
+ if(repair_enabled&&stream.running&&repair_history.remaining&&!audio_tx.length&&
+    !audio_fec.ready&&!eligible_audio_blocks()){
+  const uab_wired_saved_packet_t *slot=uab_wired_next(&repair_history,time_us_64());
+  if(slot&&udp_send_kind(1,slot->bytes,slot->length,stream.ip,stream.port,UAB_UDP_OTHER)){
+   uab_wired_repaired(&repair_history);repair_sent++;
+  }
  }
  // Enabled only, after ordinary audio work has been serviced. Control/JSON
  // yielding already calls this owner several times per main loop, providing
@@ -723,7 +790,8 @@ void uab_network_main(void){
  memcpy(net.mac,mac,6);net.dhcp=NETINFO_DHCP;wizchip_setnetinfo(&net);setRTR(2000);setRCR(3);
  static struct repeating_timer timer;add_repeating_timer_ms(-1000,dhcp_tick,NULL,&timer);
  printf("UAB firmware %s device=%s SPI=%lu W5500=%u\n",VERSION,device_hex,(unsigned long)hz,getVERSIONR());
- uint64_t report=0;while(1){clock_service_loop++;clock_receive_budget=1;uab_watchdog_core1_heartbeat();uint32_t begin=time_us_32();if(ready)audio_poll();address_poll();uint32_t phase=time_us_32();raw_poll();if(stream.running&&time_us_32()-phase>stream_raw_max_us)stream_raw_max_us=time_us_32()-phase;if(linked)discovery_poll();discovery_replies();transaction_poll();if(reboot_at&&now_ms()>=reboot_at){watchdog_reboot(0,0,0);while(1)tight_loop_contents();}if(ready){audio_poll();capture_poll();audio_poll();capture_poll();audio_poll();capture_poll();network_name_poll();phase=time_us_32();control_poll(&sessions[0]);if(stream.running&&time_us_32()-phase>stream_control_max_us)stream_control_max_us=time_us_32()-phase;audio_poll();capture_poll();phase=time_us_32();control_poll(&sessions[1]);if(stream.running&&time_us_32()-phase>stream_control_max_us)stream_control_max_us=time_us_32()-phase;audio_poll();capture_poll();phase=time_us_32();events_poll();if(stream.running&&time_us_32()-phase>stream_events_max_us)stream_events_max_us=time_us_32()-phase;if(clock_observation.enabled){audio_poll();clock_observation_poll();audio_poll();}}else{usb_audio_block_t discard;while(usb_audio_read_block(&discard)){};}uint32_t elapsed=time_us_32()-begin;if(elapsed>poll_max_us)poll_max_us=elapsed;if(stream.running&&elapsed>stream_poll_max_us)stream_poll_max_us=elapsed;
+ ota_confirm_trial(true);
+ uint64_t report=0;while(1){ota_poll(now_ms());clock_service_loop++;clock_receive_budget=1;uab_watchdog_core1_heartbeat();uint32_t begin=time_us_32();if(ready)audio_poll();address_poll();uint32_t phase=time_us_32();raw_poll();if(stream.running&&time_us_32()-phase>stream_raw_max_us)stream_raw_max_us=time_us_32()-phase;if(linked)discovery_poll();discovery_replies();transaction_poll();if(reboot_at&&now_ms()>=reboot_at){watchdog_reboot(0,0,0);while(1)tight_loop_contents();}if(ready){audio_poll();capture_poll();audio_poll();capture_poll();audio_poll();capture_poll();network_name_poll();phase=time_us_32();control_poll(&sessions[0]);if(stream.running&&time_us_32()-phase>stream_control_max_us)stream_control_max_us=time_us_32()-phase;audio_poll();capture_poll();phase=time_us_32();control_poll(&sessions[1]);if(stream.running&&time_us_32()-phase>stream_control_max_us)stream_control_max_us=time_us_32()-phase;audio_poll();capture_poll();phase=time_us_32();events_poll();if(stream.running&&time_us_32()-phase>stream_events_max_us)stream_events_max_us=time_us_32()-phase;if(clock_observation.enabled){audio_poll();clock_observation_poll();audio_poll();}}else{usb_audio_block_t discard;while(usb_audio_read_block(&discard)){};}uint32_t elapsed=time_us_32()-begin;if(elapsed>poll_max_us)poll_max_us=elapsed;if(stream.running&&elapsed>stream_poll_max_us)stream_poll_max_us=elapsed;
   if(now_ms()-report>=5000){report=now_ms();usb_audio_status_t u;usb_audio_get_status(&u);uart_length=snprintf(uart_pending,sizeof(uart_pending),"UAB net=%s usb=%s mounted=%u streaming=%u rx=%lu tx=%lu drops=%lu\r\n",network_state,usb_audio_get_state_name(u.state),u.mounted,u.streaming,(unsigned long)u.rx_bytes,(unsigned long)audio_sent,(unsigned long)audio_dropped);uart_at=0;}for(int i=0;i<8&&uart_at<uart_length&&uart_is_writable(uart0);i++)uart_get_hw(uart0)->dr=uart_pending[uart_at++];sleep_us(50);
  }
 }

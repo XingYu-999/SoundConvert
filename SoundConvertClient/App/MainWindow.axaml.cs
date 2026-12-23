@@ -88,14 +88,26 @@ public partial class MainWindow:Window
     }
     public void ShowPage(string page){vm.Navigate(page);ShowFromTray();}
     void FirmwareFlashClicked(object? sender,Avalonia.Interactivity.RoutedEventArgs e)=>ShowFirmwareFlasher();
-    public Views.FirmwareFlashWindow ShowFirmwareFlasher()
+    void FirmwareUpdateClicked(object? sender,Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (vm.ShowFirmwareUpdate && vm.CanUpgradeConnectedFirmware) ShowFirmwareFlasher(fromDeviceCard: true);
+    }
+    void DismissFirmwareUpdateClicked(object? sender,Avalonia.Interactivity.RoutedEventArgs e)=>vm.DismissFirmwareUpdate();
+    public Views.FirmwareFlashWindow ShowFirmwareFlasher(bool fromDeviceCard = false)
     {
         var usbModel=vm.IsConnected?vm.FirmwareBoardModel:vm.SelectedDevice?.Device.Model;
         if(!vm.IsConnected && usbModel==null)
             usbModel=vm.RememberedBoards.OrderByDescending(row=>row.Board.LastConnected).FirstOrDefault()?.Board.Name;
+        var mode = FirmwareWindowMode.General;
+        if (fromDeviceCard && vm.IsConnected && usbModel == UsbAudioBridge.FirmwareBoard.Wired.Model)
+            mode = UsbAudioBridge.BundledFirmware.NeedsWiredBootstrap(vm.FirmwareVersion)
+                ? FirmwareWindowMode.WiredSetup : FirmwareWindowMode.WiredUpgrade;
+        // A general-purpose window may already hold a manually selected wireless image.
+        if (firmwareFlashWindow is { } existing && existing.ViewModel.Mode != mode && existing.ViewModel.CanClose)
+            existing.Close();
         if(firmwareFlashWindow is null)
         {
-            firmwareFlashWindow=new Views.FirmwareFlashWindow(new FirmwareFlashViewModel(),usbModel);
+            firmwareFlashWindow=new Views.FirmwareFlashWindow(new FirmwareFlashViewModel { Mode = mode },usbModel);
             firmwareFlashWindow.Closed+=(_,_)=>firmwareFlashWindow=null;
             firmwareFlashWindow.Show(this);
         }
@@ -107,7 +119,7 @@ public partial class MainWindow:Window
         }
         if (firmwareFlashWindow.ViewModel.CanEditLan)
         {
-            if(vm.IsConnected && (vm.FirmwareBoardModel==UsbAudioBridge.FirmwareBoard.Wired.Model ||
+            if(vm.IsConnected && ((!fromDeviceCard && vm.FirmwareBoardModel==UsbAudioBridge.FirmwareBoard.Wired.Model) ||
                 !System.Net.IPAddress.TryParse(vm.ConnectedAddress,out _))){
                 firmwareFlashWindow.ViewModel.UseManualConnection();
                 firmwareFlashWindow.FirmwareModes.SelectedIndex=0;

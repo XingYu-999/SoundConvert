@@ -1,0 +1,6 @@
+{
+  "board_model": "W5500-EVB-Pico2",
+  "flash_bytes": 2097152,
+  "firmware_version": "V0.14.4",
+  "sha256": "537bf85fb56e320c5685aaffd0e31468ebc265ce55fe2559999e2842ca9e6beb"
+}

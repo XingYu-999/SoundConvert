@@ -20,6 +20,8 @@ int cyw43_arch_init_with_country(uint32_t c){(void)c;initializations++;return 0;
 void cyw43_arch_enable_sta_mode(void){}void cyw43_arch_deinit(void){}void cyw43_arch_poll(void){fake_us+=50;}
 void cyw43_arch_disable_sta_mode(void){sta_up=false;status=CYW43_LINK_DOWN;}
 void cyw43_wifi_set_up(cyw43_t*s,int itf,bool up,uint32_t c){(void)s;(void)itf;(void)c;sta_up=up;}
+static bool media_active;
+bool uab_bt_media_active(void){return media_active;}
 void uab_bt_start(void){bt_starts++;bt_awake=true;}
 void uab_bt_set_suspended(bool value){bt_awake=!value;}
 void uab_bt_stop(void){bt_awake=false;}
@@ -82,7 +84,12 @@ int main(void){
     advance_ms(240);CHECK(led_writes==attempts);advance_ms(10);CHECK(led_on&&led_writes==attempts+1);
     unsigned steady_writes=led_writes;for(unsigned i=0;i<500;i++)advance_ms(20);
     CHECK(led_on&&led_writes==steady_writes);
+    media_active=true;uab_net_poll();CHECK(pm_mode==CYW43_DEFAULT_PM);
+    media_active=false;uab_net_poll();CHECK(pm_mode==CYW43_NO_POWERSAVE_MODE);
     uint8_t ip[4]={192,168,1,10},out[2000],peer[4];uint16_t port;CHECK(uab_net_udp_open(1,49162));
+    CHECK(datagrams[1].pcb->tos==0xb8);
+    CHECK(uab_net_udp_open(1,53007)&&datagrams[1].pcb->tos==0xb8);
+    CHECK(uab_net_udp_open(4,49160)&&datagrams[4].pcb->tos==0);
     for(unsigned i=0;i<17;i++){ip_addr_t addr=to_ip(ip);udp_receive((void*)1,datagrams[1].pcb,chain(),&addr,50000);}
     CHECK(link.rx_dropped==11&&allocs==frees);CHECK(uab_net_udp_receive(1,out,2,peer,&port)==0);CHECK(link.rx_dropped==12);
     CHECK(uab_net_udp_receive(1,out,sizeof(out),peer,&port)==6&&!memcmp(out,"abcdef",6)&&port==50000);

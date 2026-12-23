@@ -6,6 +6,8 @@
 
 #define LED_GPIO 25u
 #define LED_TOP 1000u
+static atomic_bool flashing;
+void uab_indicator_set_flashing(bool active) { atomic_store(&flashing, active); }
 static atomic_uint configured_mode, identify_request;
 static uint32_t updated_at, identify_started, identify_duration, activity_at;
 static uint32_t previous_rx, previous_tx, previous_generation, previous_mic_generation;
@@ -67,7 +69,8 @@ void uab_indicator_task(void) {
     uint32_t ms=(uint32_t)(time_us_64()/1000u);
     unsigned mode=atomic_load_explicit(&configured_mode,memory_order_acquire);
     uint16_t level=0;
-    if (identifying) level=((uint32_t)(now-identify_started)/100000u)%2u?0:LED_TOP;
+    if (atomic_load(&flashing)) level=ms%250u<125u?LED_TOP:0;
+    else if (identifying) level=((uint32_t)(now-identify_started)/100000u)%2u?0:LED_TOP;
     else if (mode==UAB_INDICATOR_ON) level=LED_TOP;
     else if (mode==UAB_INDICATOR_BREATHE) level=breathe(ms);
     else if (mode==UAB_INDICATOR_BLINK) level=ms%1000u<200u?LED_TOP:0;

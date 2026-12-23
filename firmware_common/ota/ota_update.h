@@ -1,4 +1,5 @@
 #pragma once
+// RP2350 signed A/B update protocol shared by Ethernet and Wi-Fi boards.
 #include <stdbool.h>
 #include <stdint.h>
 

@@ -169,6 +169,8 @@ public sealed partial class MainViewModel
     public bool AllowCodecFallback {get=>Get<bool>(nameof(AllowCodecFallback));set=>SetRemote(nameof(AllowCodecFallback),value);}
     public bool HasCodecFallbackStatus => Get<bool>(nameof(HasCodecFallbackStatus));
     public string CodecFallbackStatus => Get<string>(nameof(CodecFallbackStatus))??"";
+    public bool BluetoothAudioAvailable => Get<bool>(nameof(BluetoothAudioAvailable));
+    public bool BluetoothAudioEnabled { get=>Get<bool>(nameof(BluetoothAudioEnabled)); set=>SetRemote(nameof(BluetoothAudioEnabled),value); }
     public bool AutoBufferEnabled { get=>Get<bool>(nameof(AutoBufferEnabled)); set=>SetRemote(nameof(AutoBufferEnabled),value); }
     public bool AutoSendIntervalEnabled { get=>Get<bool>(nameof(AutoSendIntervalEnabled)); set=>SetRemote(nameof(AutoSendIntervalEnabled),value); }
     public int BufferSliderMs { get=>Get<int>(nameof(BufferSliderMs)); set=>SetRemote(nameof(BufferSliderMs),value); }

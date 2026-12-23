@@ -5,9 +5,18 @@
       <StackPanel Spacing="12">
         <StackPanel Orientation="Horizontal" Spacing="8">
           <TextBlock Classes="section" Text="{Binding AppVersion}"/>
-          <TextBlock Classes="section" Text="· 2026-12-05"/>
+          <TextBlock Classes="section" Text="· 2026-12-23"/>
         </StackPanel>
-        <TextBlock Text="默认跟随 Windows 输出，管理连接成功后自动开始 USB 模拟和播放。自动缓冲按近期抖动回落，有线 40–80 ms，无线 64–128 ms。发送间隔显示开发板确认的值。无需更新板卡固件。" TextWrapping="Wrap"/>
+        <TextBlock Text="有线板 V0.14.4 可按 USB 的 1 ms 节奏发包，支持 PCM 和 IMA 限时补发。客户端根据播放余量把有线自动缓冲上限调整到 36–80 ms，短缺帧时尝试用历史波形补齐。" TextWrapping="Wrap"/>
+        <TextBlock Text="在「播放 → 声音增强与均衡器」中可以试用高频细节补全。默认关闭，合成谐波无法还原丢失的原声。" TextWrapping="Wrap"/>
+        <TextBlock Text="新标题栏支持拖动和双击最大化或还原。右上角可选浅色、深色或跟随系统，设置会自动保存。" TextWrapping="Wrap"/>
+        <TextBlock Text="V0.14.2 起，有线板可以通过局域网升级。更早版本首次升级仍需通过 USB 安装分区表和应用。配套固件版本可在「关于」查看。" TextWrapping="Wrap"/>
+      </StackPanel>
+    </Border>
+    <Border Classes="card" Padding="24">
+      <StackPanel Spacing="12">
+        <TextBlock Classes="section" Text="V0.14.4 · 2026-12-05"/>
+        <TextBlock Text="默认跟随 Windows 输出，管理连接成功后自动开始 USB 模拟和播放。自动缓冲按近期抖动回落，发送间隔显示开发板确认的值。" TextWrapping="Wrap"/>
       </StackPanel>
     </Border>
     <Border Classes="card" Padding="24">

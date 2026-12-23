@@ -1,8 +1,8 @@
 using System.Runtime.InteropServices;
 namespace UsbAudioBridge;
 
-/// <summary>Optional Windows audio scheduling, scoped to the receive owner thread.</summary>
-internal sealed class AudioReceiveScheduling:IDisposable
+/// <summary>Optional Windows audio scheduling. Create and dispose on the same audio thread.</summary>
+public sealed class AudioReceiveScheduling:IDisposable
 {
     IntPtr handle;
     public bool Registered=>handle!=IntPtr.Zero;

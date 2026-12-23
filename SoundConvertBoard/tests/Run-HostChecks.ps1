@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([string]$PicoSdk = "$env:USERPROFILE/.pico-sdk/sdk/2.3.1")
+param([string]$PicoSdk = "$env:USERPROFILE/.pico-sdk/sdk/2.3.1", [string]$OtaBuild)
 $ErrorActionPreference = 'Stop'
 $board = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 $output = Join-Path $board 'build/host-checks'
@@ -22,8 +22,10 @@ function Invoke-Check([string]$Name, [string[]]$CompilerArgs) {
 }
 Push-Location $PSScriptRoot
 try {
+    Invoke-Check 'ota_platform_host_test' @('/I', 'stubs', '/I', '..', '/I', '../usb', 'ota_platform_host_test.c')
     Invoke-Check 'indicator_host_test' @('/experimental:c11atomics', '/I', 'indicator_stubs', '/I', 'stubs', '/I', '../usb', 'indicator_host_test.c')
     Invoke-Check 'udp_ports_host_test' @('udp_ports_host_test.c')
+    Invoke-Check 'stream_control_host_test' @('../../firmware_common/tests/stream_control_host_test.c')
     Invoke-Check 'usb_control_notify_host_test' @('/experimental:c11atomics', '/I', 'stubs', '/I', '../usb', 'usb_control_notify_host_test.c')
     Invoke-Check 'usb_host_control_host_test' @('/experimental:c11atomics', '/I', 'stubs', '/I', '../usb', 'usb_host_control_host_test.c')
     Invoke-Check 'usb_audio_host_test' @('/experimental:c11atomics', '/I', 'stubs', '/I', '../usb', 'usb_audio_host_test.c', '../usb/usb_control_notify.c')
@@ -49,6 +51,7 @@ try {
     Invoke-Check 'ima_adpcm_host_test' @('/I', '../usb', 'ima_adpcm_host_test.c')
     & (Join-Path $board '../firmware_common/tests/Write-SbcVectors.ps1') -Compiler $compiler -Board $board -PicoSdk $PicoSdk -Output $output
     Invoke-Check 'audio_tx_host_test' @('/I', '../usb', 'audio_tx_host_test.c')
+    Invoke-Check 'wired_repair_host_test' @('/I', '../usb', 'wired_repair_host_test.c')
     Invoke-Check 'udp_completion_host_test' @('udp_completion_host_test.c')
     Invoke-Check 'clock_observation_host_test' @('clock_observation_host_test.c')
     Invoke-Check 'clock_udp_rx_host_test' @('clock_udp_rx_host_test.c')
@@ -57,6 +60,9 @@ try {
     Invoke-Check 'capture_reorder_host_test' @('capture_reorder_host_test.c')
     Invoke-Check 'audio_fec_host_test' @('/I', '../usb', 'audio_fec_host_test.c')
     Invoke-Check 'json_numeric_host_test' @('/utf-8', '/I', '../vendor/cJSON', 'json_numeric_host_test.c', '../vendor/cJSON/cJSON.c')
+    if ($OtaBuild) {
+        & "$board/../firmware_common/tests/Run-OtaChecks.ps1" $compiler $board $PicoSdk $output $OtaBuild '../WIRED_FIRMWARE_VERSION' 'SoundConvertBoard.scfw'
+    }
     $mbed = Join-Path $PicoSdk 'lib/mbedtls'
     Invoke-Check 'crypto_host_test' @('/DMBEDTLS_CONFIG_FILE="uab_mbedtls_config.h"', '/I', '..', '/I', "$mbed/include", '/I', "$mbed/library", 'crypto_host_test.c', '../uab_crypto.c', "$mbed/library/sha256.c", "$mbed/library/constant_time.c", "$mbed/library/platform_util.c")
 } finally { Pop-Location }

@@ -30,6 +30,26 @@ public static class ImaAdpcm
         for(int i=1;i<frames;i++){int packed=payload[7+i];left=Next(left,ref li,packed&15);right=Next(right,ref ri,packed>>4);int at=i*format.BytesPerFrame;Write(pcm,at,left,format.BytesPerSample);Write(pcm,at+format.BytesPerSample,right,format.BytesPerSample);}
         return pcm;
     }
+    // One independent millisecond at 16 kHz. The initial predictor
+    // and step index allow a dropped batch to be skipped safely.
+    internal static void EncodeVoice(ReadOnlySpan<byte> pcm,Span<byte> block,ref int index)
+    {
+        int predictor=BinaryPrimitives.ReadInt16LittleEndian(pcm);
+        BinaryPrimitives.WriteInt16LittleEndian(block,(short)predictor);
+        block[2]=(byte)index;
+        for(int i=1;i<16;i++){
+            int delta=BinaryPrimitives.ReadInt16LittleEndian(pcm[(2*i)..])-predictor;
+            int code=delta<0?8:0,step=Steps[index];
+            delta=Math.Abs(delta);
+            if(delta>=step){code|=4;delta-=step;}
+            if(delta>=(step>>1)){code|=2;delta-=step>>1;}
+            if(delta>=(step>>2))code|=1;
+            predictor=Next(predictor,ref index,code);
+            int offset=3+(i-1)/2;
+            if((i&1)!=0)block[offset]=(byte)code;
+            else block[offset]|=(byte)(code<<4);
+        }
+    }
     static int Next(int predictor,ref int index,int code){int step=Steps[index],difference=step>>3;if((code&4)!=0)difference+=step;if((code&2)!=0)difference+=step>>1;if((code&1)!=0)difference+=step>>2;int value=Math.Clamp(predictor+((code&8)!=0?-difference:difference),-32768,32767);index=Math.Clamp(index+Index[code],0,88);return value;}
     static void Write(Span<byte> pcm,int at,int sample,int bytes){int value=bytes==3?sample*256:sample;pcm[at]=(byte)value;pcm[at+1]=(byte)(value>>8);if(bytes==3)pcm[at+2]=(byte)(value>>16);}
 }

@@ -26,6 +26,47 @@ static class AudioFecChecks
         var d=new AudioFec();d.Observe(wrap[0],descriptor);d.Observe(wrap[2],descriptor);d.Observe(wrap[3],descriptor);Check(d.Observe(AudioFec.Encode(wrap),descriptor)!.AsSpan().SequenceEqual(wrap[1]),"sequence wrap group repairs correctly");
         var delayed=new AudioFec();for(uint seq=0;seq<80;seq++)if(seq!=1)delayed.Observe(Packet(seq),descriptor);
         Check(delayed.Observe(parity,descriptor)!.AsSpan().SequenceEqual(packets[1]),"repair cache retains twenty groups within the supported buffering window");
+        // USB packets can have different frame counts. Mutate the caller's
+        // scratch array after each receive to detect retained references.
+        var mixed=new[]{Packet(0,frames:48),Packet(1,frames:17),Packet(2,frames:47),Packet(3,frames:48)};
+        var mixedParity=AudioFec.Encode(mixed);
+        foreach(int missing in new[]{0,1})
+        {
+            var cache=new AudioFec();
+            byte[]? repaired=null;
+            foreach(var original in mixed.Where((_,i)=>i!=missing).Prepend(mixedParity))
+            {
+                var scratch=original.ToArray();
+                repaired=cache.Observe(scratch,descriptor)??repaired;
+                Array.Clear(scratch);
+            }
+            Check(repaired is not null&&repaired.AsSpan().SequenceEqual(mixed[missing]),"Variable-length FEC owns its retained wire bytes");
+            Check(cache.Observe(mixedParity,descriptor) is null&&cache.Repairs==1,"Duplicate parity must not repair twice");
+            cache.Clear();
+            Check(cache.Observe(mixedParity,descriptor) is null&&cache.Observe(mixed[0],descriptor) is null,"Cleared FEC slots cannot contribute to another group");
+        }
+        // Feed more than the cache capacity, with no losses. Compare to the
+        // same primary validation and PCM ownership work without a repair cache.
+        var workload=Enumerable.Range(0,64).SelectMany(group=>{
+            var data=Enumerable.Range(0,4).Select(i=>Packet((uint)(4*group+i))).ToArray();
+            return data.Append(AudioFec.Encode(data));
+        }).ToArray();
+        var steady=new AudioFec();
+        long Allocated(bool fec)
+        {
+            long before=GC.GetAllocatedBytesForCurrentThread();
+            for(int round=0;round<8;round++)
+                foreach(var bytes in workload)
+                {
+                    if(fec)steady.Observe(bytes,descriptor);
+                    else if(!AudioFec.IsParity(bytes))AudioCodec.Parse(bytes,descriptor);
+                }
+            return GC.GetAllocatedBytesForCurrentThread()-before;
+        }
+        Allocated(false);Allocated(true);
+        long extra=Allocated(true)-Allocated(false);
+        Console.WriteLine($"Warmed FEC cache allocation above PCM parsing over 512 intact groups: {extra} bytes");
+        Check(extra==0 && steady.Repairs==0,"Intact FEC traffic should reuse all cache storage after warm-up");
         Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(new{stage="fec_checks",checks=count,scope="offline XOR recovery; original packets are not delayed"}));return count;
     }
 }

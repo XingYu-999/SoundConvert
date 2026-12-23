@@ -110,9 +110,22 @@ public sealed partial class BridgeRuntime
     {
         RequireAudioTransport();
         if(microphoneSender is not null||captureReconfiguring)return;if(!MicrophoneSupported||SelectedInput?.DeviceId is not {} endpoint||inputSnapshot is null||IsBoardInput(SelectedInput))throw new InvalidOperationException("请选择可用的电脑麦克风，不能使用开发板自己的录音端点。");
-        MicrophoneSender? sender=null;IInputCapture? capture=null;
-        try{var ports=udpPorts;EnsureBoardUdpPort(ports.BoardCapture,49163);capture=inputControl.CreateCapture(endpoint);sender=new MicrophoneSender(Session,capture.SampleRate,inputSnapshot.PrecisionBits,LocalAddress,ports.SoftwareCapture,MicrophonePlaybackFirst,ports.BoardCapture){Gain=(float)MicrophoneGain/100,Mute=MicrophoneMuted};if(capture is ISpanInputCapture spanCapture)spanCapture.SpanSamples+=sender.Push;else capture.Samples+=sender.PushArray;await sender.StartAsync();capture.Start();microphoneSender=sender;microphoneCapture=capture;activeCaptureUdpPorts=ports;RefreshUdpPortStatus();InputStatus="电脑输入源采集中";RefreshInputOptions();}
-        catch{capture?.Dispose();if(sender is not null)await sender.DisposeAsync();throw;}
+        MicrophoneSender? sender=null;IInputCapture? capture=null;Stream? channel=null;
+        try{
+            bool bt=BluetoothAudioEnabled;
+            var ports=udpPorts;
+            if(bt)channel=await WindowsBluetooth.OpenAudioAsync(bluetoothAudioAddress,true,lifetime.Token);
+            else EnsureBoardUdpPort(ports.BoardCapture,49163);
+            capture=inputControl.CreateCapture(endpoint);
+            sender=new MicrophoneSender(Session,capture.SampleRate,inputSnapshot.PrecisionBits,LocalAddress,
+                bt?0:ports.SoftwareCapture,MicrophonePlaybackFirst,bt?null:ports.BoardCapture,channel)
+                {Gain=(float)MicrophoneGain/100,Mute=MicrophoneMuted};
+            channel=null;
+            if(capture is ISpanInputCapture spanCapture)spanCapture.SpanSamples+=sender.Push;else capture.Samples+=sender.PushArray;
+            await sender.StartAsync();capture.Start();microphoneSender=sender;microphoneCapture=capture;
+            activeCaptureUdpPorts=bt?null:ports;RefreshUdpPortStatus();InputStatus="电脑输入源采集中";RefreshInputOptions();
+        }
+        catch{channel?.Dispose();capture?.Dispose();if(sender is not null)await sender.DisposeAsync();throw;}
     }
     async Task StopMicrophoneCore(){var c=microphoneCapture;microphoneCapture=null;var s=microphoneSender;microphoneSender=null;activeCaptureUdpPorts=null;RefreshUdpPortStatus();try{c?.Dispose();}finally{if(s is not null)await s.DisposeAsync();}InputStatus="已停止麦克风传输";RefreshInputOptions();}
     async Task StopMicrophone(){microphoneIntent=false;await StopMicrophoneCore();}

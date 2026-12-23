@@ -3,7 +3,7 @@
   <ItemGroup>
     <AssemblyMetadata Include="FirmwareVersion" Value="$(FirmwareVersion)" />
     <AssemblyMetadata Include="WiredFirmwareVersion" Value="$(WiredFirmwareVersion)" />
-    <EmbeddedResource Include="Bundled/$(FirmwareVersion)/SoundConvertBoardWireless.scfw;Bundled/$(FirmwareVersion)/SoundConvertBoardWireless.uf2;Bundled/$(FirmwareVersion)/SoundConvertBoardWireless.uf2.manifest.json;Bundled/$(FirmwareVersion)/SoundConvertBoardWireless-partitions.uf2;Bundled/$(WiredFirmwareVersion)/SoundConvertBoard.uf2;Bundled/$(WiredFirmwareVersion)/SoundConvertBoard.uf2.manifest.json" LogicalName="Firmware.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="Bundled/$(FirmwareVersion)/SoundConvertBoardWireless.scfw;Bundled/$(FirmwareVersion)/SoundConvertBoardWireless.uf2;Bundled/$(FirmwareVersion)/SoundConvertBoardWireless.uf2.manifest.json;Bundled/$(FirmwareVersion)/SoundConvertBoardWireless-partitions.uf2;Bundled/$(WiredFirmwareVersion)/SoundConvertBoard.scfw;Bundled/$(WiredFirmwareVersion)/SoundConvertBoard-partitions.uf2;Bundled/$(WiredFirmwareVersion)/SoundConvertBoard.uf2;Bundled/$(WiredFirmwareVersion)/SoundConvertBoard.uf2.manifest.json" LogicalName="Firmware.%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>
 

@@ -101,6 +101,8 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
         if(udpRelated.Mode is {} mode)PropertyChanged?.Invoke(this,new(mode));
         if(udpRelated.Number is {} number)PropertyChanged?.Invoke(this,new(number));
         if (name is nameof(IsConnected) or nameof(IsConnecting)) PropertyChanged?.Invoke(this, new(nameof(IsConnectionReady)));
+        if (name is nameof(IsConnected) or nameof(IsConnecting) or nameof(DeviceIdentity) or nameof(FirmwareBoardModel) or nameof(FirmwareVersion))
+            RefreshFirmwareUpdate(name);
         if (name is nameof(CanCancelConnection) or nameof(CanCancelSearch)) PropertyChanged?.Invoke(this,new(nameof(CanCancelOperation)));
     }
     T Get<T>(string name)

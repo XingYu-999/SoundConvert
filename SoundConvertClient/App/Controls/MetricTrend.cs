@@ -32,6 +32,9 @@ public sealed class MetricTrend : Control
     public IReadOnlyList<double?> Samples => history.Select(p=>p.Value).ToArray();
 
     static MetricTrend() => AffectsRender<MetricTrend>(TitleProperty,UnitProperty,UpperLimitProperty,SignedProperty,HasValueProperty,ValueProperty);
+    public MetricTrend()=>ActualThemeVariantChanged+=(_,_)=>InvalidateVisual();
+    IBrush Palette(string key)=>this.TryFindResource(key,ActualThemeVariant,out var resource) && resource is IBrush brush
+        ? brush : Brushes.Gray;
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);
@@ -55,8 +58,8 @@ public sealed class MetricTrend : Control
     {
         base.Render(context);
         if(Bounds.Width<80||Bounds.Height<55)return;
-        var ink=new SolidColorBrush(Color.Parse("#667085"));
-        var accent=new SolidColorBrush(Color.Parse(Signed?"#8B5CF6":"#1677FF"));
+        var ink=Palette("TextSecondary");
+        var accent=Palette(Signed?"PlotViolet":"AccentStrong");
         var font=new Typeface("Microsoft YaHei UI, Segoe UI");
         FormattedText Text(string s,double size,IBrush brush)=>new(s,CultureInfo.CurrentCulture,FlowDirection.LeftToRight,font,size,brush);
         context.DrawText(Text(Title,12,ink),new(0,0));
@@ -68,7 +71,7 @@ public sealed class MetricTrend : Control
         if(!double.IsFinite(max)||max<=0)max=1;
         double min=Signed?-max:0;
         double Y(double value)=>plot.Bottom-(value-min)/(max-min)*plot.Height;
-        var grid=new Pen(new SolidColorBrush(Color.Parse("#DFE6EF")),1);
+        var grid=new Pen(Palette("Border"),1);
         context.DrawLine(grid,plot.TopLeft,plot.TopRight);
         context.DrawLine(grid,new(plot.Left,Y(0)),new(plot.Right,Y(0)));
         context.DrawLine(grid,plot.BottomLeft,plot.BottomRight);

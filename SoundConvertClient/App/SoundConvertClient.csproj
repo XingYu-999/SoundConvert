@@ -15,13 +15,15 @@
     <ProjectReference Include="../Engine/SoundConvertClient.Engine.csproj" ReferenceOutputAssembly="false" />
     <PackageReference Include="Avalonia" />
     <PackageReference Include="Avalonia.Desktop" />
-    <PackageReference Include="Avalonia.Themes.Fluent" />
+    <PackageReference Include="Semi.Avalonia" />
+    <PackageReference Include="Irihi.Ursa" />
+    <PackageReference Include="Irihi.Ursa.Themes.Semi" />
     <PackageReference Include="NAudio" />
   </ItemGroup>
   <ItemGroup>
     <AvaloniaResource Include="Assets/AppIcon.ico" />
     <None Update="Notices/**" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-    <Content Include="../Core/Bundled/$(WiredFirmwareVersion)/SoundConvertBoard.uf2;../Core/Bundled/$(WiredFirmwareVersion)/SoundConvertBoard.uf2.manifest.json"
+    <Content Include="../Core/Bundled/$(WiredFirmwareVersion)/SoundConvertBoard-partitions.uf2;../Core/Bundled/$(WiredFirmwareVersion)/SoundConvertBoard.uf2;../Core/Bundled/$(WiredFirmwareVersion)/SoundConvertBoard.uf2.manifest.json"
              Link="Firmware/$(WiredFirmwareVersion)/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="../Core/Bundled/$(FirmwareVersion)/SoundConvertBoardWireless.uf2;../Core/Bundled/$(FirmwareVersion)/SoundConvertBoardWireless.uf2.manifest.json;../Core/Bundled/$(FirmwareVersion)/SoundConvertBoardWireless-partitions.uf2"
              Link="Firmware/$(FirmwareVersion)/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />

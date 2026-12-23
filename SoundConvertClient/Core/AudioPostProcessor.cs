@@ -1,7 +1,7 @@
 namespace UsbAudioBridge;
 
 /// <summary>Stereo balance/mono, three peaking EQ bands, memoryless peak limiter, application gain and resume fade. No lookahead.</summary>
-public sealed class AudioPostProcessor
+public sealed partial class AudioPostProcessor
 {
     readonly record struct Biquad(double B0,double B1,double B2,double A1,double A2);
     sealed record Target(AudioProcessingSettings Settings,Biquad Low,Biquad Mid,Biquad High);
@@ -11,6 +11,7 @@ public sealed class AudioPostProcessor
     int resumeRequested,coefficientFrames;bool wasActive;Target? previous;
     Biquad low=new(1,0,0,0,0),mid=new(1,0,0,0,0),high=new(1,0,0,0,0);
     public int LatencyFrames=>0;
+    public AudioPostProcessor()=>ResetDetail(rate);
     public void SetTargetSettings(AudioProcessingSettings settings)
     {
         settings.Validate();int sr=Volatile.Read(ref rate);
@@ -24,6 +25,7 @@ public sealed class AudioPostProcessor
     public void Reset(int sampleRate,long value)
     {
         if(sampleRate is <8000 or >384000)throw new ArgumentOutOfRangeException(nameof(sampleRate));
+        ResetDetail(sampleRate);
         rate=sampleRate;generation=value;foreach(var f in states)f.Clear();left=right=gain=ceiling=1;mono=eqMix=limitMix=0;low=mid=high=new(1,0,0,0,0);wasActive=false;previous=null;SetTargetSettings(target.Settings);BeginResumeFade();
     }
     public void BeginResumeFade()=>Interlocked.Exchange(ref resumeRequested,1);
@@ -35,6 +37,7 @@ public sealed class AudioPostProcessor
         var t=Volatile.Read(ref target);var s=t.Settings;bool active=s.Enabled||s.OutputLimitEnabled||s.ResumeFadeMs>0;
         if(Interlocked.Exchange(ref resumeRequested,0)!=0)outputGain.BeginResumeFade(rate,s.ResumeFadeMs);
         if(!active&&!wasActive)return;
+        double detailGoal=s.Enabled && rate>=MinimumDetailRate?s.DetailAmount:0;
         double l=s.Enabled?1-Math.Max(0,s.Balance):1,r=s.Enabled?1+Math.Min(0,s.Balance):1,m=s.Enabled&&s.Mono?1:0,eq=s.Enabled&&s.EqEnabled?1:0,lim=s.Enabled&&s.LimiterEnabled?1:0;
         double targetGain=outputGain.ResolveTargetGain(s),targetCeiling=Math.Pow(10,s.CeilingDb/20),step=1d/Math.Max(1,rate/200);
         if(!ReferenceEquals(previous,t))coefficientFrames=Math.Max(1,rate/200);previous=t;
@@ -44,11 +47,17 @@ public sealed class AudioPostProcessor
             if(coefficientFrames>0){double w=1d/coefficientFrames--;low=Blend(low,t.Low,w);mid=Blend(mid,t.Mid,w);high=Blend(high,t.High,w);}
             double x=float.IsFinite(stereoSamples[i])?stereoSamples[i]:0,y=float.IsFinite(stereoSamples[i+1])?stereoSamples[i+1]:0,center=(x+y)*.5;
             x=(x+(center-x)*mono)*left;y=(y+(center-y)*mono)*right;
+            if(detailGoal>0||detailMix>0){
+                detailMix=Approach(detailMix,detailGoal,step);
+                x=Enhance(x,detailLeft);
+                y=Enhance(y,detailRight);
+                if(detailMix==0){detailLeft.Clear();detailRight.Clear();}
+            }
             double ex=states[2].Run(states[1].Run(states[0].Run(x,low),mid),high),ey=states[5].Run(states[4].Run(states[3].Run(y,low),mid),high);
             x+=(ex-x)*eqMix;y+=(ey-y)*eqMix;
             x+=(Math.Clamp(x,-ceiling,ceiling)-x)*limitMix;y+=(Math.Clamp(y,-ceiling,ceiling)-y)*limitMix;
             double g=(s.OutputLimitEnabled?Math.Min(gain,targetGain):gain)*outputGain.Next();stereoSamples[i]=(float)(x*g);stereoSamples[i+1]=(float)(y*g);
         }
-        wasActive=active||left!=1||right!=1||mono!=0||eqMix!=0||limitMix!=0||gain!=1;
+        wasActive=active||left!=1||right!=1||mono!=0||eqMix!=0||detailMix!=0||limitMix!=0||gain!=1;
     }
 }

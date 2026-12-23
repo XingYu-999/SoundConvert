@@ -1,1 +1,13 @@
-<Project><PropertyGroup><ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally></PropertyGroup><ItemGroup><PackageVersion Include="Avalonia" Version="12.1.1"/><PackageVersion Include="Avalonia.Desktop" Version="12.1.1"/><PackageVersion Include="Avalonia.Themes.Fluent" Version="12.1.1"/><PackageVersion Include="NAudio" Version="2.2.1"/></ItemGroup></Project>
+<Project>
+  <PropertyGroup>
+    <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageVersion Include="Avalonia" Version="12.2.1" />
+    <PackageVersion Include="Avalonia.Desktop" Version="12.2.1" />
+    <PackageVersion Include="Semi.Avalonia" Version="12.1.0.2" />
+    <PackageVersion Include="Irihi.Ursa" Version="2.3.2" />
+    <PackageVersion Include="Irihi.Ursa.Themes.Semi" Version="2.3.2" />
+    <PackageVersion Include="NAudio" Version="2.2.1" />
+  </ItemGroup>
+</Project>

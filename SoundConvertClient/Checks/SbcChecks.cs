@@ -1,4 +1,6 @@
 using System.Buffers.Binary;
+using System.Net;
+using System.Net.Sockets;
 
 namespace UsbAudioBridge.Checks;
 
@@ -33,6 +35,49 @@ static class SbcChecks
         return peak;
     }
 
+    static async Task CheckBluetooth(List<Vector> sample)
+    {
+        // Simulate the RFCOMM byte stream with independent TCP endpoints.
+        // There is still a separate control connection, just like on the board.
+        await using var device=new AudioThreadingChecks.LoopbackDevice { EnableSbc=true, BluetoothAudio=true, FollowUsb=true };
+        await using var control=new ControlSession();
+        await control.ConnectAsync("127.0.0.1",device.ControlPort);
+        using var listener=new TcpListener(IPAddress.Loopback,0);
+        listener.Start();
+        using var client=new TcpClient();
+        await client.ConnectAsync((IPEndPoint)listener.LocalEndpoint);
+        using var remote=await listener.AcceptTcpClientAsync();
+        using var limit=new CancellationTokenSource(TimeSpan.FromSeconds(6));
+        var ct=limit.Token;
+        var stream=remote.GetStream();
+        await using var rx=new AudioReceiver(control,port:0,codec:AudioTransportCodec.Sbc,
+            sbcBitpool:sample[0].Wire[50],bluetoothAudio:client.GetStream());
+        var done=new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var received=new List<AudioPacket>();
+        rx.Packet+=p=>{received.Add(p);if(received.Count==4)done.TrySetResult();};
+        var start=rx.StartAsync(ct);
+        byte[] probe=new byte[48];
+        await stream.ReadExactlyAsync(probe,ct);
+        if(rx.Descriptor is not {SourcePort:0,ReceivePort:0} d||!probe.SequenceEqual(AudioCodec.Probe(d)))
+            throw new Exception("RFCOMM probe or endpoint negotiation");
+        await stream.WriteAsync(probe.AsMemory(0,15),ct);
+        await stream.WriteAsync(probe.AsMemory(15),ct);
+        await start;
+        var batch=sample[0].Wire.Take(48).Concat(sample.Take(4).SelectMany(v=>v.Wire.Skip(48))).ToArray();
+        Wire.Write32(batch,8,d.StreamId);Wire.Write32(batch,12,d.Epoch);Wire.Write64(batch,40,d.Token);
+        batch[39]=3;
+        await stream.WriteAsync(batch.AsMemory(0,55),ct);
+        await stream.WriteAsync(batch.AsMemory(55),ct);
+        await done.Task.WaitAsync(ct);
+        for(int i=0;i<4;i++)
+            if(received[i].Sequence!=i||received[i].SampleIndex!=128ul*(uint)i||Difference(received[i].Pcm,sample[i].Reference,2)>12)
+                throw new Exception("RFCOMM SBC batch reconstruction");
+        batch[39]=255;
+        await stream.WriteAsync(batch.AsMemory(0,48),ct);
+        while(rx.Fault is null)await Task.Delay(10,ct);
+        if(device.PrepareCount!=2||rx.Accepted!=4||!control.IsConnected)throw new Exception("Malformed RFCOMM frame affected the control path");
+        Console.WriteLine("PASS: independent Bluetooth audio byte stream, split probe, batched SBC and malformed frame isolation");
+    }
     public static async Task<int> RunAsync()
     {
         var sample=Read(typeof(SbcChecks).Assembly.GetManifestResourceStream("sbc-48k-reference.bin")!);
@@ -62,6 +107,7 @@ static class SbcChecks
         }
         // Exercise an explicit non-default bitpool when the full board corpus is supplied.
         if(index>=0) sample=vectors.Where(v=>Wire.Read32(v.Wire,28)==48000 && v.Wire[35]==1 && v.Wire[50]==32).Take(4).ToList();
+        await CheckBluetooth(sample);
         int negotiatedPool=sample[0].Wire[50];
         await using var device=new AudioThreadingChecks.LoopbackDevice { EnableSbc=true, FollowUsb=true };
         await using var control=new ControlSession();
@@ -99,6 +145,6 @@ static class SbcChecks
         try { await unsupported.StartAsync(); throw new Exception("SBC accepted without firmware confirmation"); }
         catch(NotSupportedException) { }
         Console.WriteLine($"PASS: {vectors.Count} SBC frames vs independent reference, peak difference {maxError} PCM16 units; negotiated UDP, reorder and XOR4 repair");
-        return vectors.Count+13;
+        return vectors.Count+19;
     }
 }

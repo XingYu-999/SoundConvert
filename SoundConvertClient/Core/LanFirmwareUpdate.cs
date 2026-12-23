@@ -26,7 +26,7 @@ public sealed class LanFirmwarePackage
         Board = data[4..8].SequenceEqual("WIFI"u8) ? FirmwareBoard.Wireless :
             data[4..8].SequenceEqual("W550"u8) ? FirmwareBoard.Wired : throw new InvalidDataException("未知的升级包板型。");
         if (BinaryPrimitives.ReadUInt32LittleEndian(data[8..]) != Length || Length < 4096 || Length % 256 != 0 ||
-            (Board == FirmwareBoard.Wireless && Length > 1024 * 1024) || data[15] != 0)
+            Length > Board.OtaSlotBytes || data[15] != 0)
             throw new InvalidDataException("升级包长度或版本字段无效。");
         if (!SHA256.HashData(data[HeaderBytes..]).AsSpan().SequenceEqual(data[16..48]))
             throw new InvalidDataException("升级包 SHA-256 校验失败，请重新选择完整文件。");
@@ -35,14 +35,19 @@ public sealed class LanFirmwarePackage
 
     public static async Task<LanFirmwarePackage> LoadAsync(string path, CancellationToken ct = default)
     {
-        bool embedded=path==BundledFirmware.WirelessPackage;
-        await using var stream = embedded?BundledFirmware.Open("SoundConvertBoardWireless.scfw"):File.OpenRead(path);
+        var expected = path switch
+        {
+            BundledFirmware.WiredPackage => FirmwareBoard.Wired,
+            BundledFirmware.WirelessPackage => FirmwareBoard.Wireless,
+            _ => null
+        };
+        await using var stream = expected != null ? BundledFirmware.Open(path["builtin:".Length..]) : File.OpenRead(path);
         if (stream.Length is < HeaderBytes or > (HeaderBytes + 2 * 1024 * 1024))
             throw new InvalidDataException("升级包大小无效。");
         byte[] bytes = new byte[(int)stream.Length];
         await stream.ReadExactlyAsync(bytes, ct);
         var package=new LanFirmwarePackage(bytes);
-        if(embedded && (package.Board!=FirmwareBoard.Wireless || package.Version!=BundledFirmware.Release))
+        if(expected != null && (package.Board!=expected || package.Version!=BundledFirmware.ReleaseFor(expected.Model)))
             throw new InvalidDataException("内置签名固件与桌面版本不匹配。");
         return package;
     }
@@ -73,13 +78,15 @@ public static class LanFirmwareUpdate
     {
         JsonElement info;
         try { info = await session.RequestAsync("OTA_INFO", ct: ct).ConfigureAwait(false); }
-        catch (DeviceException ex) when (ex.Code is "NOT_IMPLEMENTED" or "NOT_SUPPORTED")
-        { throw new InvalidDataException("设备固件未提供局域网升级。无线板首次启用请通过 BOOTSEL 安装分区表和支持升级的固件。", ex); }
+        catch (DeviceException ex) when (ex.Code is "NOT_IMPLEMENTED" or "NOT_SUPPORTED" or "UNKNOWN_OP")
+        { throw new InvalidDataException("设备固件未提供局域网升级。请通过 BOOTSEL 依次安装对应板型的分区表和应用固件。", ex); }
         if(!info.TryGetProperty("version",out var version)||version.ValueKind!=JsonValueKind.String||!BundledFirmware.TryVersion(version.GetString(),out _))throw new InvalidDataException("无法识别固件版本。请使用 USB 烧写恢复。");
         int chunk = info.GetProperty("chunk_bytes").GetInt32(), slot = info.GetProperty("slot").GetInt32();
         if (info.GetProperty("protocol").GetInt32() != 1 || chunk is < 256 or > 3072 || chunk % 256 != 0)
             throw new InvalidDataException("设备的局域网升级协议不兼容。");
-        if (slot is not (0 or 1)) throw new InvalidDataException("板卡已连接，但未识别到可用的 A/B 分区。请在「USB 烧写」首次安装无线分区表和应用后重试。");
+        if (slot is not (0 or 1) && info.TryGetProperty("layout_status", out var layout) && layout.GetString()=="FLASH_UNAVAILABLE")
+            throw new InvalidDataException("板卡未识别到受支持的 Flash，已禁止局域网升级。请核对实物板型和 Flash 型号。");
+        if (slot is not (0 or 1)) throw new InvalidDataException("板卡已连接，但未识别到可用的 A/B 分区。请在「USB 烧写」依次安装对应板型的分区表和应用固件后重试。");
         if (info.GetProperty("trial_pending").GetBoolean()) throw new InvalidDataException("新固件仍在试启动，请稍后检查。");
         return new(session.Address, port, session.DeviceId, session.Boot, info.GetProperty("board_model").GetString()!,
             info.GetProperty("version").GetString()!, slot, chunk, localAddress,

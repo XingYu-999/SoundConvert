@@ -24,6 +24,15 @@ int main(void){uab_audio_tx_t tx={0};usb_audio_block_t block={0};block.sample_ra
  CHECK(uab_audio_tx_prepare(&tx,&block,11,7,46,99));uab_audio_tx_clear(&tx);CHECK(!tx.length);
  CHECK(uab_audio_tx_prepare(&tx,&block,11,7,47,99));CHECK(uab_audio_tx_poll(&tx,32,7,11,99,submit,&tx)==UAB_TX_STALE&&!tx.length&&sent==2);
  uint32_t next=UINT32_MAX-999;
+ uab_wifi_tx_timing_t timing={0};
+ uab_wifi_tx_record(&timing,7,UINT32_MAX-1100,UINT32_MAX-999,true);
+ uab_wifi_tx_record(&timing,7,1800,2000,true);
+ CHECK(timing.max_call_us==200&&timing.max_gap_us==3000&&!timing.gaps_20ms);
+ uab_wifi_tx_record(&timing,7,3000,21500,false);
+ uab_wifi_tx_record(&timing,7,21900,22000,true);
+ CHECK(timing.max_call_us==18500&&timing.max_gap_us==20000&&timing.gaps_20ms==1);
+ uab_wifi_tx_record(&timing,8,900000,900050,true);
+ CHECK(timing.max_gap_us==20000&&timing.gaps_20ms==1);
  CHECK(!uab_send_slot_due(next-1,&next,UAB_PCM_PERIOD_US));
  CHECK(uab_send_slot_due(UINT32_MAX-999,&next,UAB_PCM_PERIOD_US)&&next==1000);
  CHECK(!uab_send_slot_due(999,&next,UAB_PCM_PERIOD_US));

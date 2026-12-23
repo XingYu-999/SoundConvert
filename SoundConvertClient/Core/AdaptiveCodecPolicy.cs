@@ -15,7 +15,7 @@ public sealed class AdaptiveCodecPolicy
     public void ResetWindow()=>primed=false;
     public static int ProtectionBitpool(AudioTransportCodec preferred,int configuredPool) =>
         preferred==AudioTransportCodec.Sbc ? Math.Clamp(configuredPool*2/3,SbcDecoder.MinBitpool,32) : 32;
-    public CodecAdjustment Observe(double now,CodecHealth current,int rate,double gapMs,bool protectedStream)
+    public CodecAdjustment Observe(double now,CodecHealth current,int rate,double gapMs,bool protectedStream,bool wireless=false)
     {
         if(!primed||now<lastSample||now-lastSample>8){
             primed=true;previous=current;quietSince=lastSample=windowStart=now;lastTransportLoss=double.NegativeInfinity;
@@ -34,7 +34,11 @@ public sealed class AdaptiveCodecPolicy
         if(now-windowStart>30){windowStart=now;incidents=0;missing=0;}
         if(now-lastTransportLoss>6 || lost==0&&under==0)return CodecAdjustment.Keep;
         incidents++;missing+=lost;
-        if(lost<rate*.032 && (incidents<2||missing<rate*.008) && !(under>=2&&gapMs>150))return CodecAdjustment.Keep;
+        // Two lost 4 ms Wi-Fi bundles used to switch the entire session to
+        // ordered SBC for five minutes. Require sustained damage or one
+        // severe loss before paying the handover and synthesis latency.
+        bool sustained=wireless ? incidents>=3 && missing>=rate*.016 : incidents>=2 && missing>=rate*.008;
+        if(lost<rate*.032 && !sustained && !(under>=2&&gapMs>150))return CodecAdjustment.Keep;
         holdSeconds=now-lastRestore<60?Math.Min(1200,2*holdSeconds):300;
         ResetWindow();return CodecAdjustment.Protect;
     }

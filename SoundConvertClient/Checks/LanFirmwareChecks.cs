@@ -13,9 +13,14 @@ static class LanFirmwareChecks
         var firmware = await LanFirmwarePackage.LoadAsync(path);
         var original = await File.ReadAllBytesAsync(path);
         string folder = Path.GetDirectoryName(Path.GetFullPath(path))!;
-        var partitions = await FirmwareUf2.LoadAsync(Path.Combine(folder, "SoundConvertBoardWireless-partitions.uf2"));
-        if (!partitions.IsWirelessPartitionTable || partitions.Board != FirmwareBoard.Wireless)
+        var partitions = await FirmwareUf2.LoadAsync(Path.Combine(folder, BundledFirmware.UsbFileName(firmware.Board,true)));
+        if (!partitions.IsPartitionTable || partitions.Board != firmware.Board)
             throw new Exception("Bootstrap table rejected");
+        var usb = await File.ReadAllBytesAsync(Path.Combine(folder, BundledFirmware.UsbFileName(firmware.Board)));
+        var pages = Enumerable.Range(0, usb.Length/512).Select(i=>i*512)
+            .Where(at=>BitConverter.ToUInt32(usb,at+28)==FirmwareUf2.ArmSecureFamily)
+            .OrderBy(at=>BitConverter.ToUInt32(usb,at+20)).SelectMany(at=>usb[(at+32)..(at+288)]).ToArray();
+        if (!pages.AsSpan().SequenceEqual(original.AsSpan(112))) throw new Exception("USB and LAN applications differ");
         string temporary = Path.GetTempFileName();
         try {
             byte[] damaged = (byte[])original.Clone();
@@ -81,7 +86,7 @@ static class LanFirmwareChecks
                 target = await LanFirmwareUpdate.InspectAsync(connected, connected.NetworkPort, connected.NetworkInterfaceAddress, ct);
             }
             try {
-                await LanFirmwareUpdate.TransferAsync(firmware, target with { Model = FirmwareBoard.Wired.Model }, ct: ct);
+                await LanFirmwareUpdate.TransferAsync(firmware, target with { Model = firmware.Board == FirmwareBoard.Wired ? FirmwareBoard.Wireless.Model : FirmwareBoard.Wired.Model }, ct: ct);
                 throw new Exception("Cross-board transfer accepted");
             } catch (InvalidDataException) { }
             try {

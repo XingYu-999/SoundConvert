@@ -5,7 +5,8 @@ param(
     [Parameter(Mandatory)][string]$OutputPath,
     [switch]$InitializeLocalKey,
     [string]$Image,
-    [version]$Version
+    [version]$Version,
+    [ValidateSet('wired','wireless')][string]$Board = 'wireless'
 )
 $ErrorActionPreference = 'Stop'
 $signer = [Security.Cryptography.ECDsa]::Create([Security.Cryptography.ECCurve+NamedCurves]::nistP256)
@@ -29,12 +30,14 @@ try {
     }
     if ($Version.Major -gt 255 -or $Version.Minor -gt 255 -or $Version.Build -notin (0..255)) { throw 'Invalid OTA version' }
     $raw = [IO.File]::ReadAllBytes($Image)
-    if ($raw.Length -lt 4096 -or $raw.Length -gt 1MB) { throw 'Image outside wireless OTA slot' }
+    $slotSize = if ($Board -eq 'wired') { 1012KB } else { 1MB }
+    $magic = if ($Board -eq 'wired') { 'SCF1W550' } else { 'SCF1WIFI' }
+    if ($raw.Length -lt 4096 -or $raw.Length -gt $slotSize) { throw "Image outside $Board OTA slot" }
     $length = ($raw.Length + 255) -band -256
     $payload = [byte[]]::new($length)
     $raw.CopyTo($payload, 0)
     $header = [byte[]]::new(48)
-    [Text.Encoding]::ASCII.GetBytes('SCF1WIFI').CopyTo($header, 0)
+    [Text.Encoding]::ASCII.GetBytes($magic).CopyTo($header, 0)
     [BitConverter]::GetBytes([uint32]$length).CopyTo($header, 8)
     $header[12] = $Version.Build
     $header[13] = $Version.Minor

@@ -91,7 +91,13 @@ target_link_libraries(SoundConvertBoard
         pico_multicore pico_unique_id pico_rand pico_flash hardware_flash hardware_watchdog tinyusb_device m
         )
 
-pico_add_extra_outputs(SoundConvertBoard)
+set(ota_board wired)
+set(UAB_USB_ONLY OFF)
+set(ecc_dir "${PICO_SDK_PATH}/lib/btstack/3rd-party/micro-ecc")
+target_include_directories(SoundConvertBoard PRIVATE "${ecc_dir}")
+target_sources(SoundConvertBoard PRIVATE ota/ota_platform.c "${ecc_dir}/uECC.c")
+target_compile_definitions(SoundConvertBoard PRIVATE UAB_USB_ONLY=0 ENABLE_MICRO_ECC_ECDSA)
+include("${CMAKE_CURRENT_LIST_DIR}/../firmware_common/ota/ota.cmake")
 
 
 

@@ -23,32 +23,46 @@ internal static partial class Program
         bool wireless=args.Contains("--wireless-control");
         bool lanFirmware=args.Contains("--lan-firmware");
         bool usbInstalled=args.Contains("--usb-installed");
+        bool appearance=args.Contains("--appearance");
+        bool wiredPlayback=args.Length==5 && args[1]=="--wired-playback";
         bool physicalFirmware=args.Length==6 && args[1]=="--flash-connected";
         provisioning=args.Contains("--provisioning");
         hold = args.Length == 0 || args.Contains("--hold");
         Environment.SetEnvironmentVariable("UAB_UI_PREVIEW", "1");
         Environment.SetEnvironmentVariable("UAB_PREVIEW_ALLOW_WINDOWS", "1");
         Environment.SetEnvironmentVariable("UAB_PREVIEW_DATA", Path.Combine(output, "data"));
-        // Only the explicitly targeted physical firmware check starts an engine.
+        // Only explicitly targeted physical checks start an engine.
         LocalStore.SaveSettings(new(Address: "192.0.2.1", StartInTray: true, MinimizeToTray: true, SchemaVersion: 2));
         App.WindowCreated += window =>
         {
-            if(!provisioning&&!wireless&&!lanFirmware&&!usbInstalled&&!physicalFirmware)Prepare(window);else{window.ShowActivated=false;window.Position=new PixelPoint(-10000,-10000);}
+            if(!provisioning&&!wireless&&!lanFirmware&&!usbInstalled&&!physicalFirmware&&!appearance&&!wiredPlayback)Prepare(window);else{window.ShowActivated=false;window.Position=new PixelPoint(-10000,-10000);}
             bool ran = false;
             window.Opened += async (_, _) =>
             {
                 if (ran) return;
                 ran = true;
-                var desktop = (IClassicDesktopStyleApplicationLifetime)Application.Current!.ApplicationLifetime!;
+                if(Application.Current?.ApplicationLifetime is not IClassicDesktopStyleApplicationLifetime desktop)
+                    throw new InvalidOperationException("A desktop lifetime is required.");
                 desktop.ShutdownMode = ShutdownMode.OnExplicitShutdown;
-                try { if(usbInstalled)await RunInstalledUsb(window,args);else if(physicalFirmware)await RunPhysicalFirmware(window,args);else if(lanFirmware)await RunLanFirmware(window,args[^1]);else if(wireless)await WirelessControlChecks.RunAsync((ok,name)=>Check(ok,name),output);else if(provisioning)await RunProvisioning(window);else await Run(window); }
+                try {
+                    if(wiredPlayback)await RunWiredPlayback(window,args[2],args[3],args[4]);
+                    else if(appearance)await RunAppearance(window);
+                    else if(usbInstalled)await RunInstalledUsb(window,args);
+                    else if(physicalFirmware)await RunPhysicalFirmware(window,args);
+                    else if(lanFirmware)await RunLanFirmware(window,args[^1]);
+                    else if(wireless)await WirelessControlChecks.RunAsync((ok,name)=>Check(ok,name),output);
+                    else if(provisioning)await RunProvisioning(window);
+                    else await Run(window);
+                }
                 catch (Exception error) { Check(false, "unexpected exception", error.ToString()); }
                 finally
                 {
                     File.WriteAllText(Path.Combine(output, "result.json"), JsonSerializer.Serialize(new
                     {
                         ok = passed, results,
-                        scope = usbInstalled ? "USB window defaults, installed files, board matching and version ordering. No firmware writes." : physicalFirmware ? "Physical board firmware transfer through the connected device button, production desktop and engine." : lanFirmware ? "Desktop LAN firmware tab, package selection and target guard without a board." : wireless ? "Production device page and runtime, same NIC, two TCP board fixtures, Wi-Fi scan/control and disconnect. No radio or physical audio." : provisioning ? "Real Avalonia USB provisioning window, no device, masked password, disabled writes, normal and minimum widths. No serial I/O or board acceptance." : "Real Windows/Avalonia windows and notification icon callback messages; startup, minimize, close, restore and single-instance IPC. Engine initialization suppressed; isolated settings, no board/audio or login registration."
+                        scope = wiredPlayback ? "Isolated desktop and production engine, 48 kHz USB test tone and muted local monitor." :
+                            appearance ? "Windows title bar, themes and playback controls with isolated sample data." :
+                            usbInstalled ? "USB window defaults, installed files, board matching and version ordering. No firmware writes." : physicalFirmware ? "Physical board firmware transfer through the connected device button, production desktop and engine." : lanFirmware ? "Desktop LAN firmware tab, package selection and target guard without a board." : wireless ? "Production device page and runtime, same NIC, two TCP board fixtures, Wi-Fi scan/control and disconnect. No radio or physical audio." : provisioning ? "Real Avalonia USB provisioning window, no device, masked password, disabled writes, normal and minimum widths. No serial I/O or board acceptance." : "Real Windows/Avalonia windows and notification icon callback messages; startup, minimize, close, restore and single-instance IPC. Engine initialization suppressed; isolated settings, no board/audio or login registration."
                     }, new JsonSerializerOptions { WriteIndented = true }));
                     if (!hold)
                     {
@@ -203,12 +217,13 @@ internal static partial class Program
             vm.ChooseLanCommand.Execute(null);
             for (int i = 0; i < 40 && !vm.CanEditLan; ++i) await Task.Delay(50);
             Check(vm.LanFileSummary.Contains("RP2350B-Plus-W") && !start.IsEffectivelyEnabled, "actual package selected, verified target still required");
-            vm.UseBundledLanCommand.Execute(null);
-            for(int i=0;i<40&&!vm.CanEditLan;i++)await Task.Delay(50);
-            Check(vm.LanFileSummary.Contains("内置")&&vm.LanFileSummary.Contains(UsbAudioBridge.BundledFirmware.Release),"bundled LAN package is usable without a file picker");
-            foreach(var (version,restore,action,enabled) in new[]{
-                ("V0.13.6",false,"升级",true),(UsbAudioBridge.BundledFirmware.Release,true,"重新写入",true),
-                ("V99.0.0",true,"回退",true),("V99.0.0",false,"回退",false)}){
+            Check(!vm.UseBundledLanCommand.CanExecute(null),"bundled package requires a checked target");
+            var wifi=UsbAudioBridge.FirmwareBoard.Wireless.Model;
+            var wired=UsbAudioBridge.FirmwareBoard.Wired.Model;
+            foreach(var (model,version,restore,action,enabled) in new[]{
+                (wifi,"V0.13.6",false,"升级",true),(wifi,UsbAudioBridge.BundledFirmware.Release,true,"重新写入",true),
+                (wifi,"V99.0.0",true,"回退",true),(wifi,"V99.0.0",false,"回退",false),
+                (wired,UsbAudioBridge.BundledFirmware.WiredRelease,true,"重新写入",true)}){
                 using var listener=new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback,0);listener.Start();
                 using var deadline=new CancellationTokenSource(TimeSpan.FromSeconds(5));
                 string id=new string('a',32);
@@ -219,15 +234,22 @@ internal static partial class Program
                         using var json=JsonDocument.Parse(frame.Payload);
                         if(json.RootElement.GetProperty("op").GetString()!=op)throw new Exception("Unexpected maintenance request");
                         object data=op=="HELLO"?(object)new{protocol=1,connection_mode="open",device_id=id,boot_id="47",owner=true}:
-                            new{protocol=1,board_model=UsbAudioBridge.FirmwareBoard.Wireless.Model,version,slot=0,chunk_bytes=2048,trial_pending=false,signed_restore_v1=restore};
+                            new{protocol=1,board_model=model,version,slot=0,chunk_bytes=2048,trial_pending=false,signed_restore_v1=restore};
                         await stream.WriteAsync(UsbAudioBridge.Wire.Control(2,frame.RequestId,frame.Sequence,47,JsonSerializer.SerializeToUtf8Bytes(new{ok=true,data})),deadline.Token);
                     }
                 }
-                var server=Serve();vm.UseSelectedDevice(new(id,UsbAudioBridge.FirmwareBoard.Wireless.Model,version,"127.0.0.1",
+                var server=Serve();vm.UseSelectedDevice(new(id,model,version,"127.0.0.1",
                     ((System.Net.IPEndPoint)listener.LocalEndpoint).Port,"127.0.0.1",""));vm.ProbeLanCommand.Execute(null);
                 while(!vm.CanEditLan)await Task.Delay(20,deadline.Token);await server;
+                if(version=="V0.13.6"){
+                    vm.UseBundledLanCommand.Execute(null);
+                    while(!vm.CanEditLan)await Task.Delay(20,deadline.Token);
+                }
+                Check(vm.LanFileSummary.Contains("内置") && vm.LanFileSummary.Contains(model) &&
+                    vm.LanFileSummary.Contains(UsbAudioBridge.BundledFirmware.ReleaseFor(model)), "matching bundled LAN package for "+model);
                 Check(vm.LanAction.StartsWith(action)&&vm.CanUpdateLan==enabled,"clear action and capability check: "+action+" "+version+" "+restore);
             }
+            await Task.Delay(100);window.UpdateLayout();
             await vm.LoadBundledUsbAsync(UsbAudioBridge.FirmwareBoard.Wired.Model);
             Check(vm.HasFile&&vm.FileSummary.Contains(UsbAudioBridge.FirmwareBoard.Wired.Model)&&!vm.CanFlash,"bundled wired USB image still requires physical target confirmation");
             using var bitmap = new RenderTargetBitmap(new PixelSize((int)window.Bounds.Width, (int)window.Bounds.Height));

@@ -25,6 +25,7 @@ try {
     Invoke-Check 'board_flash_host_test' @('/I', 'stubs', 'board_flash_host_test.c', '../board/board_config.c')
     Invoke-Check 'indicator_host_test' @('/experimental:c11atomics', '/I', 'indicator_stubs', '/I', 'stubs', '/I', '../usb', 'indicator_host_test.c')
     Invoke-Check 'udp_ports_host_test' @('udp_ports_host_test.c')
+    Invoke-Check 'stream_control_host_test' @('../../firmware_common/tests/stream_control_host_test.c')
     Invoke-Check 'usb_control_notify_host_test' @('/experimental:c11atomics', '/I', 'stubs', '/I', '../usb', 'usb_control_notify_host_test.c')
     Invoke-Check 'usb_host_control_host_test' @('/experimental:c11atomics', '/I', 'stubs', '/I', '../usb', 'usb_host_control_host_test.c')
     Invoke-Check 'usb_audio_host_test' @('/experimental:c11atomics', '/I', 'stubs', '/I', '../usb', 'usb_audio_host_test.c', '../usb/usb_control_notify.c')
@@ -66,17 +67,7 @@ try {
     Invoke-Check 'json_numeric_host_test' @('/utf-8', '/I', '../vendor/cJSON', 'json_numeric_host_test.c', '../vendor/cJSON/cJSON.c')
     $mbed = Join-Path $PicoSdk 'lib/mbedtls'
     if ($OtaBuild) {
-        $ecc = Join-Path $PicoSdk 'lib/btstack/3rd-party/micro-ecc'
-        $exe = Join-Path $output 'ota_host_test.exe'
-        $v = [version](Get-Content (Join-Path $board '../FIRMWARE_VERSION') -Raw).Trim()
-        foreach($testPatch in @($v.Build,($v.Build+1))){
-        & $compiler /nologo /std:c11 /experimental:c11atomics /DNO_PICO_PLATFORM /DUAB_USB_ONLY=0 "/DUAB_VERSION_MAJOR=$($v.Major)" "/DUAB_VERSION_MINOR=$($v.Minor)" "/DUAB_VERSION_PATCH=$testPatch" /DENABLE_MICRO_ECC_ECDSA /DENABLE_MICO_ECC_ECDSA '/DMBEDTLS_CONFIG_FILE="uab_mbedtls_config.h"' /I ota_stubs /I .. /I $OtaBuild /I $ecc /I "$mbed/include" /I "$mbed/library" /I "$PicoSdk/src/common/boot_picobin_headers/include" /I "$PicoSdk/src/common/boot_picoboot_headers/include" /I "$PicoSdk/src/rp2_common/boot_bootrom_headers/include" ota_host_test.c ../uab_crypto.c "$ecc/uECC.c" "$mbed/library/sha256.c" "$mbed/library/constant_time.c" "$mbed/library/platform_util.c" "/Fe:$exe" "/Fo:$output/"
-        if ($LASTEXITCODE) { throw 'OTA host test compilation failed' }
-        $caseArgs=@()
-        if($testPatch -ne $v.Build){$caseArgs+='--restore'}
-        & $exe (Join-Path $OtaBuild 'SoundConvertBoardWireless.scfw') @caseArgs
-        if ($LASTEXITCODE) { throw 'OTA signed package/flash simulation failed' }
-        }
+        & "$board/../firmware_common/tests/Run-OtaChecks.ps1" $compiler $board $PicoSdk $output $OtaBuild '../FIRMWARE_VERSION' 'SoundConvertBoardWireless.scfw'
     }
     Invoke-Check 'config_service_host_test' @('/DUAB_FIRMWARE_VERSION="test"', '/DMBEDTLS_CONFIG_FILE="uab_mbedtls_config.h"', '/I', '..', '/I', '../usb', '/I', 'wireless_stubs', '/I', 'stubs', '/I', '../vendor/cJSON', '/I', "$mbed/include", '/I', "$mbed/library", 'config_service_host_test.c', '../vendor/cJSON/cJSON.c', '../uab_crypto.c', "$mbed/library/sha256.c", "$mbed/library/constant_time.c", "$mbed/library/platform_util.c")
     Invoke-Check 'crypto_host_test' @('/DMBEDTLS_CONFIG_FILE="uab_mbedtls_config.h"', '/I', '..', '/I', "$mbed/include", '/I', "$mbed/library", 'crypto_host_test.c', '../uab_crypto.c', "$mbed/library/sha256.c", "$mbed/library/constant_time.c", "$mbed/library/platform_util.c")

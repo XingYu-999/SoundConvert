@@ -17,9 +17,11 @@ public sealed partial class FirmwareFlashViewModel
     public UiCommand ProbeLanCommand { get; }
     public UiCommand ChooseLanCommand { get; }
     public UiCommand UpdateLanCommand { get; }
-    public bool CanEditLan => !lanBusy && !writing && !disposed;
+    public bool CanEditLan => !RequiresWiredSetup && !lanBusy && !writing && !disposed;
     bool LanRollback => lanPackage!=null && lanTarget!=null && LanFirmwareUpdate.IsRollback(lanPackage,lanTarget);
-    public string BundledLabel => $"使用内置固件 {BundledFirmware.Release}";
+    string? LanModel => lanTarget?.Model ?? connectedClient?.FirmwareBoardModel ?? selectedNetworkDevice?.Model;
+    public string BundledLabel => LanModel is { } model
+        ? $"使用内置固件 {BundledFirmware.ReleaseFor(model)}" : "检查设备后匹配内置固件";
     public bool HasLanPackageNotice => LanPackageNotice.Length!=0;
     public string LanPackageNotice => lanPackage is {} p && p.Version!=BundledFirmware.ReleaseFor(p.Board.Model)
         ? $"所选包为 {p.Version}。写入后本软件仅开放固件维护，正常使用需要 {BundledFirmware.ReleaseFor(p.Board.Model)}。" : "";
@@ -34,7 +36,7 @@ public sealed partial class FirmwareFlashViewModel
     public string LanDeviceSummary => lanTarget is null ? "" :
         $"{lanTarget.Model} · {lanTarget.Version} · 分区 {(lanTarget.Slot == 0 ? "A" : "B")} · 设备 {lanTarget.DeviceId}";
     public string LanFileSummary => lanPackage is null ? "尚未选择升级包" :
-        $"{(lanFile==BundledFirmware.WirelessPackage?"软件内置签名包":Path.GetFileName(lanFile))} · {lanPackage.Board.Model} · {lanPackage.Version} · {lanPackage.Length:N0} 字节";
+        $"{(lanFile is BundledFirmware.WirelessPackage or BundledFirmware.WiredPackage ?"软件内置签名包":Path.GetFileName(lanFile))} · {lanPackage.Board.Model} · {lanPackage.Version} · {lanPackage.Length:N0} 字节";
     public string LanAddress {
         get => lanAddress;
         set {
@@ -49,6 +51,7 @@ public sealed partial class FirmwareFlashViewModel
         if (!System.Net.IPAddress.TryParse(device.Address, out _)) return;
         LanAddress = device.Address;
         selectedNetworkDevice = device;
+        Changed(nameof(BundledLabel));
     }
 
     public async Task UseCurrentConnectionAsync(MainViewModel client)
@@ -79,8 +82,11 @@ public sealed partial class FirmwareFlashViewModel
                     lifetime.Token, selectedNetworkDevice?.LocalAddress);
             if (selectedNetworkDevice is {} device && !StringComparer.OrdinalIgnoreCase.Equals(device.DeviceId, found.DeviceId))
                 throw new InvalidOperationException("该地址上的板卡与设备页所选设备不同，请重新搜索。");
+            if (IsWiredUpgrade && found.Model != FirmwareBoard.Wired.Model)
+                throw new InvalidOperationException("当前连接的板型已改变，请重新打开固件升级。");
             lanTarget = found;
-            if(lanPackage==null && found.Model==FirmwareBoard.Wireless.Model)await SelectBundledLanAsync();
+            if(lanPackage==null || lanFile is BundledFirmware.WirelessPackage or BundledFirmware.WiredPackage)
+                await SelectBundledLanAsync();
             lanStatus = "已读取设备信息，请核对目标和升级包。";
         } catch (Exception ex) { lanStatus = ex.Message; }
         finally { lanBusy = false; RefreshLanState(); }
@@ -102,12 +108,13 @@ public sealed partial class FirmwareFlashViewModel
     async Task SelectBundledLanAsync()
     {
         lanPackage=null;
-        lanPackage=await LanFirmwarePackage.LoadAsync(BundledFirmware.WirelessPackage,lifetime.Token);
-        lanFile=BundledFirmware.WirelessPackage;lanProgress=0;
+        lanFile=BundledFirmware.PackageFor(lanTarget?.Model ?? throw new InvalidOperationException("请先检查设备。"));
+        lanPackage=await LanFirmwarePackage.LoadAsync(lanFile,lifetime.Token);
+        lanProgress=0;
     }
     async Task UseBundledLanAsync()
     {
-        if(!CanEditLan)return;
+        if(!CanEditLan || lanTarget==null)return;
         lanBusy=true;RefreshLanState();
         try{await SelectBundledLanAsync();lanStatus="已选软件内置签名包。";}
         catch(Exception e){lanStatus=e.Message;}
@@ -143,7 +150,7 @@ public sealed partial class FirmwareFlashViewModel
             lanStatus = $"目标为 {lanTarget.Model}，所选升级包适用于 {lanPackage.Board.Model}。";
         else if(lanTarget!=null && LanRollback && !lanTarget.SignedRestore)
             lanStatus="当前板端未提供签名回退协议。请使用 USB 烧写页选择对应板型的内置 UF2 并通过 BOOTSEL 恢复。";
-        foreach (string property in new[] { nameof(CanEditLan), nameof(CanEditLanAddress), nameof(CanUpdateLan), nameof(LanProgress),
+        foreach (string property in new[] { nameof(BundledLabel), nameof(CanEditLan), nameof(CanEditLanAddress), nameof(CanUpdateLan), nameof(LanProgress),
             nameof(LanStatus), nameof(LanDeviceSummary), nameof(LanFileSummary), nameof(LanAction), nameof(LanPackageNotice), nameof(HasLanPackageNotice) }) Changed(property);
         ProbeLanCommand.Refresh(); ChooseLanCommand.Refresh(); UseBundledLanCommand.Refresh(); UpdateLanCommand.Refresh();
     }

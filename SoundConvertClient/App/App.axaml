@@ -1,54 +1,103 @@
 <Application xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:semi="https://irihi.tech/semi"
              x:Class="SoundConvertClient.App"
-             RequestedThemeVariant="Light">
+             RequestedThemeVariant="Default">
   <Application.Resources>
-    <SolidColorBrush x:Key="Canvas">#F4F7FB</SolidColorBrush>
-    <SolidColorBrush x:Key="Surface">#FFFFFF</SolidColorBrush>
-    <SolidColorBrush x:Key="Border">#DFE6EF</SolidColorBrush>
-    <SolidColorBrush x:Key="ShellBorder">#E4E9F0</SolidColorBrush>
-    <SolidColorBrush x:Key="TextPrimary">#172033</SolidColorBrush>
-    <SolidColorBrush x:Key="TextSecondary">#667085</SolidColorBrush>
-    <SolidColorBrush x:Key="TextTertiary">#98A1AF</SolidColorBrush>
-    <SolidColorBrush x:Key="Accent">#1677FF</SolidColorBrush>
-    <SolidColorBrush x:Key="AccentStrong">#0958D9</SolidColorBrush>
-    <SolidColorBrush x:Key="AccentSoft">#E8F1FF</SolidColorBrush>
-    <SolidColorBrush x:Key="SuccessText">#18794E</SolidColorBrush>
-    <SolidColorBrush x:Key="SuccessSurface">#EAF7EF</SolidColorBrush>
-    <SolidColorBrush x:Key="WarningText">#9A6700</SolidColorBrush>
-    <SolidColorBrush x:Key="WarningSurface">#FFF7E6</SolidColorBrush>
-    <SolidColorBrush x:Key="DangerText">#BE123C</SolidColorBrush>
+    <ResourceDictionary>
+      <ResourceDictionary.ThemeDictionaries>
+        <ResourceDictionary x:Key="Light">
+          <SolidColorBrush x:Key="Canvas">#F4F6FA</SolidColorBrush>
+          <SolidColorBrush x:Key="Surface">#FFFFFF</SolidColorBrush>
+          <SolidColorBrush x:Key="Border">#DBE2ED</SolidColorBrush>
+          <SolidColorBrush x:Key="ShellBorder">#E3E8EF</SolidColorBrush>
+          <SolidColorBrush x:Key="TextPrimary">#172235</SolidColorBrush>
+          <SolidColorBrush x:Key="TextSecondary">#55657B</SolidColorBrush>
+          <SolidColorBrush x:Key="TextTertiary">#77859B</SolidColorBrush>
+          <SolidColorBrush x:Key="Accent">#1869ED</SolidColorBrush>
+          <SolidColorBrush x:Key="AccentStrong">#1458C9</SolidColorBrush>
+          <SolidColorBrush x:Key="AccentFill">#1661D9</SolidColorBrush>
+          <SolidColorBrush x:Key="AccentSoft">#E9F1FF</SolidColorBrush>
+          <SolidColorBrush x:Key="AccentPressed">#D6E7FF</SolidColorBrush>
+          <SolidColorBrush x:Key="AccentBorder">#B4CFFF</SolidColorBrush>
+          <SolidColorBrush x:Key="SuccessText">#10784D</SolidColorBrush>
+          <SolidColorBrush x:Key="SuccessSurface">#E8F7F0</SolidColorBrush>
+          <SolidColorBrush x:Key="WarningText">#965000</SolidColorBrush>
+          <SolidColorBrush x:Key="WarningSurface">#FFF6E5</SolidColorBrush>
+          <SolidColorBrush x:Key="WarningBorder">#F3D59B</SolidColorBrush>
+          <SolidColorBrush x:Key="DangerText">#BC2941</SolidColorBrush>
+          <SolidColorBrush x:Key="DangerSurface">#FDECEF</SolidColorBrush>
+          <SolidColorBrush x:Key="InsetSurface">#F5F7FA</SolidColorBrush>
+          <SolidColorBrush x:Key="HoverSurface">#EDF1F6</SolidColorBrush>
+          <SolidColorBrush x:Key="PlotBlue">#F3F7FE</SolidColorBrush>
+          <SolidColorBrush x:Key="PlotPurple">#F7F5FF</SolidColorBrush>
+          <SolidColorBrush x:Key="PlotViolet">#7147D3</SolidColorBrush>
+          <SolidColorBrush x:Key="StatusIdle">#667085</SolidColorBrush>
+          <SolidColorBrush x:Key="StatusConnected">#C24B00</SolidColorBrush>
+        </ResourceDictionary>
+        <ResourceDictionary x:Key="Dark">
+          <SolidColorBrush x:Key="Canvas">#12161E</SolidColorBrush>
+          <SolidColorBrush x:Key="Surface">#1C222E</SolidColorBrush>
+          <SolidColorBrush x:Key="Border">#364153</SolidColorBrush>
+          <SolidColorBrush x:Key="ShellBorder">#30394A</SolidColorBrush>
+          <SolidColorBrush x:Key="TextPrimary">#E9EFF8</SolidColorBrush>
+          <SolidColorBrush x:Key="TextSecondary">#B1BED2</SolidColorBrush>
+          <SolidColorBrush x:Key="TextTertiary">#90A1B9</SolidColorBrush>
+          <SolidColorBrush x:Key="Accent">#79B2FF</SolidColorBrush>
+          <SolidColorBrush x:Key="AccentStrong">#90BEFF</SolidColorBrush>
+          <SolidColorBrush x:Key="AccentFill">#205FC9</SolidColorBrush>
+          <SolidColorBrush x:Key="AccentSoft">#213D63</SolidColorBrush>
+          <SolidColorBrush x:Key="AccentPressed">#2D4E77</SolidColorBrush>
+          <SolidColorBrush x:Key="AccentBorder">#3E608E</SolidColorBrush>
+          <SolidColorBrush x:Key="SuccessText">#63D6A8</SolidColorBrush>
+          <SolidColorBrush x:Key="SuccessSurface">#153D33</SolidColorBrush>
+          <SolidColorBrush x:Key="WarningText">#FFC47E</SolidColorBrush>
+          <SolidColorBrush x:Key="WarningSurface">#42311D</SolidColorBrush>
+          <SolidColorBrush x:Key="WarningBorder">#805E30</SolidColorBrush>
+          <SolidColorBrush x:Key="DangerText">#FF8F9E</SolidColorBrush>
+          <SolidColorBrush x:Key="DangerSurface">#47212F</SolidColorBrush>
+          <SolidColorBrush x:Key="InsetSurface">#151C27</SolidColorBrush>
+          <SolidColorBrush x:Key="HoverSurface">#2A3446</SolidColorBrush>
+          <SolidColorBrush x:Key="PlotBlue">#18293F</SolidColorBrush>
+          <SolidColorBrush x:Key="PlotPurple">#29233D</SolidColorBrush>
+          <SolidColorBrush x:Key="PlotViolet">#BEA6FF</SolidColorBrush>
+          <SolidColorBrush x:Key="StatusIdle">#384457</SolidColorBrush>
+          <SolidColorBrush x:Key="StatusConnected">#903805</SolidColorBrush>
+        </ResourceDictionary>
+      </ResourceDictionary.ThemeDictionaries>
+    </ResourceDictionary>
   </Application.Resources>
   <Application.Styles>
-    <FluentTheme />
+    <semi:SemiTheme Locale="zh-CN"/>
+    <semi:UrsaSemiTheme Locale="zh-CN"/>
     <Style Selector="TextBlock.caption">
-      <Setter Property="FontSize" Value="12" /><Setter Property="Foreground" Value="{StaticResource TextSecondary}" /><Setter Property="TextWrapping" Value="Wrap" /><Setter Property="LineHeight" Value="19" />
+      <Setter Property="FontSize" Value="12" /><Setter Property="Foreground" Value="{DynamicResource TextSecondary}" /><Setter Property="TextWrapping" Value="Wrap" /><Setter Property="LineHeight" Value="19" />
     </Style>
     <Style Selector="TextBlock.eyebrow">
-      <Setter Property="FontSize" Value="10" /><Setter Property="FontWeight" Value="Bold" /><Setter Property="Foreground" Value="#7C889A" /><Setter Property="LetterSpacing" Value="1" />
+      <Setter Property="FontSize" Value="10" /><Setter Property="FontWeight" Value="Bold" /><Setter Property="Foreground" Value="{DynamicResource TextSecondary}" /><Setter Property="LetterSpacing" Value="1" />
     </Style>
     <Style Selector="TextBlock.mono">
       <Setter Property="FontFamily" Value="Cascadia Mono, Consolas, Microsoft YaHei UI" /><Setter Property="FontSize" Value="12" /><Setter Property="TextWrapping" Value="Wrap" />
     </Style>
     <Style Selector="TextBlock.metric">
-      <Setter Property="FontFamily" Value="Cascadia Mono, Consolas" /><Setter Property="FontSize" Value="21" /><Setter Property="FontWeight" Value="SemiBold" /><Setter Property="Foreground" Value="#C65120" />
+      <Setter Property="FontFamily" Value="Cascadia Mono, Consolas" /><Setter Property="FontSize" Value="21" /><Setter Property="FontWeight" Value="SemiBold" /><Setter Property="Foreground" Value="{DynamicResource WarningText}" />
     </Style>
-    <Style Selector="Border.inset"><Setter Property="Background" Value="#F5F7FA" /><Setter Property="CornerRadius" Value="6" /><Setter Property="Padding" Value="10" /></Style>
-    <Style Selector="Border.badge"><Setter Property="Background" Value="#EDF1F6" /><Setter Property="CornerRadius" Value="5" /><Setter Property="Padding" Value="9,5" /></Style>
+    <Style Selector="Border.inset"><Setter Property="Background" Value="{DynamicResource InsetSurface}" /><Setter Property="CornerRadius" Value="6" /><Setter Property="Padding" Value="10" /></Style>
+    <Style Selector="Border.badge"><Setter Property="Background" Value="{DynamicResource HoverSurface}" /><Setter Property="CornerRadius" Value="5" /><Setter Property="Padding" Value="9,5" /></Style>
     <Style Selector="Button.testAction"><Setter Property="Background" Value="#DE622D" /><Setter Property="Foreground" Value="White" /><Setter Property="BorderThickness" Value="0" /></Style>
-    <Style Selector="Button.modeCard"><Setter Property="CornerRadius" Value="12" /><Setter Property="BorderThickness" Value="2" /><Setter Property="BorderBrush" Value="#E1E7EF" /><Setter Property="ClipToBounds" Value="True" /></Style>
-    <Style Selector="Button.modeCard.selected"><Setter Property="BorderBrush" Value="#2563EB" /></Style>
-    <Style Selector="Button.modeCard:pointerover /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="BorderBrush" Value="#85A9EE" /></Style>
+    <Style Selector="Button.modeCard"><Setter Property="CornerRadius" Value="12" /><Setter Property="BorderThickness" Value="2" /><Setter Property="BorderBrush" Value="{DynamicResource Border}" /><Setter Property="ClipToBounds" Value="True" /></Style>
+    <Style Selector="Button.modeCard.selected"><Setter Property="BorderBrush" Value="{DynamicResource Accent}" /></Style>
+    <Style Selector="Button.modeCard:pointerover /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="BorderBrush" Value="{DynamicResource AccentBorder}" /></Style>
       <Style Selector="Button.modeCard:disabled /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Opacity" Value="0.7" /></Style>
-      <Style Selector="Button.modeCard.selected:disabled /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Opacity" Value="1" /><Setter Property="BorderBrush" Value="#176B37" /></Style>
+      <Style Selector="Button.modeCard.selected:disabled /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Opacity" Value="1" /><Setter Property="BorderBrush" Value="{DynamicResource SuccessText}" /></Style>
     <Style Selector="Button">
       <Setter Property="MinHeight" Value="36" />
       <Setter Property="Padding" Value="14,7" />
       <Setter Property="CornerRadius" Value="6" />
-      <Setter Property="Background" Value="{StaticResource Surface}" />
-      <Setter Property="BorderBrush" Value="{StaticResource Border}" />
+      <Setter Property="Background" Value="{DynamicResource Surface}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Border}" />
       <Setter Property="BorderThickness" Value="1" />
-      <Setter Property="Foreground" Value="{StaticResource TextPrimary}" />
+      <Setter Property="Foreground" Value="{DynamicResource TextPrimary}" />
     </Style>
     <Style Selector="Button.nav">
       <Setter Property="HorizontalAlignment" Value="Stretch" />
@@ -58,22 +107,22 @@
       <Setter Property="Padding" Value="14,0" />
       <Setter Property="CornerRadius" Value="8" />
       <Setter Property="Background" Value="Transparent" />
-      <Setter Property="Foreground" Value="{StaticResource TextPrimary}" />
+      <Setter Property="Foreground" Value="{DynamicResource TextPrimary}" />
       <Setter Property="BorderThickness" Value="0" />
       <Setter Property="FontSize" Value="14" />
       <Setter Property="FontWeight" Value="SemiBold" />
     </Style>
     <Style Selector="Button.nav.selected">
-      <Setter Property="Background" Value="{StaticResource AccentSoft}" />
-      <Setter Property="Foreground" Value="{StaticResource AccentStrong}" />
+      <Setter Property="Background" Value="{DynamicResource AccentSoft}" />
+      <Setter Property="Foreground" Value="{DynamicResource AccentStrong}" />
     </Style>
     <Style Selector="Button.nav:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-      <Setter Property="Background" Value="{StaticResource AccentSoft}" />
-      <Setter Property="Foreground" Value="{StaticResource AccentStrong}" />
+      <Setter Property="Background" Value="{DynamicResource AccentSoft}" />
+      <Setter Property="Foreground" Value="{DynamicResource AccentStrong}" />
     </Style>
     <Style Selector="Button.nav:pressed /template/ ContentPresenter#PART_ContentPresenter">
-      <Setter Property="Background" Value="#D6E7FF" />
-      <Setter Property="Foreground" Value="{StaticResource AccentStrong}" />
+      <Setter Property="Background" Value="{DynamicResource AccentPressed}" />
+      <Setter Property="Foreground" Value="{DynamicResource AccentStrong}" />
     </Style>
     <Style Selector="TextBlock.navIcon">
       <Setter Property="FontFamily" Value="Segoe Fluent Icons, Segoe MDL2 Assets" />
@@ -87,32 +136,32 @@
       <Setter Property="FontWeight" Value="Medium" />
     </Style>
     <Style Selector="Button.primary">
-      <Setter Property="Background" Value="{StaticResource AccentStrong}" />
+      <Setter Property="Background" Value="{DynamicResource AccentFill}" />
       <Setter Property="Foreground" Value="White" />
       <Setter Property="MinHeight" Value="36" />
       <Setter Property="Padding" Value="16,6" />
       <Setter Property="CornerRadius" Value="6" />
     </Style>
     <Style Selector="Border.card">
-      <Setter Property="Background" Value="{StaticResource Surface}" />
-      <Setter Property="BorderBrush" Value="{StaticResource Border}" />
+      <Setter Property="Background" Value="{DynamicResource Surface}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Border}" />
       <Setter Property="BorderThickness" Value="1" />
-      <Setter Property="CornerRadius" Value="10" />
+      <Setter Property="CornerRadius" Value="12" />
       <Setter Property="Padding" Value="16" />
     </Style>
     <Style Selector="TextBlock.title">
       <Setter Property="FontSize" Value="24" />
       <Setter Property="FontWeight" Value="Bold" />
-      <Setter Property="Foreground" Value="{StaticResource TextPrimary}" />
+      <Setter Property="Foreground" Value="{DynamicResource TextPrimary}" />
     </Style>
     <Style Selector="TextBlock.section">
       <Setter Property="FontSize" Value="16" />
       <Setter Property="FontWeight" Value="SemiBold" />
-      <Setter Property="Foreground" Value="{StaticResource TextPrimary}" />
+      <Setter Property="Foreground" Value="{DynamicResource TextPrimary}" />
     </Style>
     <Style Selector="TextBlock.muted">
       <Setter Property="FontSize" Value="14" />
-      <Setter Property="Foreground" Value="{StaticResource TextSecondary}" />
+      <Setter Property="Foreground" Value="{DynamicResource TextSecondary}" />
       <Setter Property="TextWrapping" Value="Wrap" />
     </Style>
   <StyleInclude Source="avares://SoundConvertClient/Styles/AudioWorkspace.axaml"/>

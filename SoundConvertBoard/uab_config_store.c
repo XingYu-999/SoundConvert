@@ -37,7 +37,7 @@ static uint32_t crc32(const uint8_t *data, unsigned length) {
   return ~crc;
 }
 static const uint8_t *slot_address(unsigned slot) {
-  return (const uint8_t *)(XIP_BASE + STORE_OFFSET + slot*SLOT_BYTES);
+  return (const uint8_t *)(XIP_NOCACHE_NOALLOC_NOTRANSLATE_BASE + STORE_OFFSET + slot*SLOT_BYTES);
 }
 static bool valid_config(const uab_config_t *c) {
   return c && uab_indicator_mode_valid(c->indicator_mode) && usb_profile_valid(c->device_profile) && c->mode <= 1 && c->revision && (!c->formats_mask||usb_formats_valid(c->formats_mask)) &&

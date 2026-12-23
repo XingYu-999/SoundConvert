@@ -39,7 +39,7 @@ public sealed partial class BridgeRuntime
             var health=new CodecHealth(Interlocked.Read(ref output.Buffer.PermanentGapSourceFrames),
                 Interlocked.Read(ref output.Buffer.SteadyUnderruns),Interlocked.Read(ref rx.SequenceGapPackets),rx.RepairExpirations);
             var action=codecPolicy.Observe(Stopwatch.GetTimestamp()/(double)Stopwatch.Frequency,health,
-                stream.Format.SampleRate,gap,codecProtected);
+                stream.Format.SampleRate,gap,codecProtected,WirelessSupported);
             if(action==CodecAdjustment.Keep)return;
             protect=action==CodecAdjustment.Protect;
             if(protect){

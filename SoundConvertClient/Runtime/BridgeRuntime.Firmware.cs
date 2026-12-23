@@ -12,6 +12,8 @@ public sealed partial class BridgeRuntime
     public string FirmwareCompatibilityHint {get; private set;}="";
     void SetFirmwareCompatibility(FirmwareCompatibility state){
         FirmwareCompatibilityHint=state switch {
+            FirmwareCompatibility.Older when FirmwareBoardModel==FirmwareBoard.Wired.Model && BundledFirmware.NeedsWiredBootstrap(FirmwareVersion)
+                => $"有线板 {FirmwareVersion} 尚不支持局域网升级。请点击「固件升级」，通过 USB 安装有线板分区表和 {BundledFirmware.WiredRelease} 固件。",
             FirmwareCompatibility.Older=>$"固件 {FirmwareVersion} 低于配套版本 {BundledFirmware.ReleaseFor(FirmwareBoardModel)}。请刷写内置固件后使用。",
             FirmwareCompatibility.Newer=>$"固件 {FirmwareVersion} 高于本软件支持的最高版本 {BundledFirmware.ReleaseFor(FirmwareBoardModel)}。请更新桌面端，或恢复内置版本。",
             FirmwareCompatibility.Unknown=>"无法识别板型或固件版本。请核对设备并使用固件烧写。",
@@ -20,7 +22,7 @@ public sealed partial class BridgeRuntime
         Changed(nameof(FirmwareCompatibilityHint));Changed(nameof(FirmwareMaintenanceOnly));Changed(nameof(FirmwareBoardModel));Changed(nameof(CanUpgradeConnectedFirmware));
     }
     public bool CanUpgradeConnectedFirmware => IsConnected && !IsBusy &&
-        (control?.IsOwner==true || FirmwareBoardModel==FirmwareBoard.Wired.Model);
+        (control?.IsOwner==true || (FirmwareBoardModel==FirmwareBoard.Wired.Model && BundledFirmware.NeedsWiredBootstrap(FirmwareVersion)));
     public int FirmwareTransferPercent { get; private set; }
 
     internal async Task<string> ConnectedFirmwareAsync(string operation, JsonElement args, CancellationToken ct)

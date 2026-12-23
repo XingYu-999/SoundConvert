@@ -25,6 +25,7 @@ int main(void){uab_audio_tx_t tx={0};usb_audio_block_t block={0};block.sample_ra
  uab_wired_pacer_t pace={0};uint32_t start=UINT32_MAX-5000;
  for(unsigned ms=1;ms<=12;ms++){
    uab_wired_set_interval(&pace,ms,start);uint32_t due=start+ms*1000;
+   CHECK(uab_wired_batches(&pace)==(ms>1));
    CHECK(!uab_send_slot_due(due-1,&pace.next_us,pace.interval_us));
    CHECK(uab_send_slot_due(due,&pace.next_us,pace.interval_us));
    CHECK(uab_send_slot_due(due+ms*3000+77,&pace.next_us,pace.interval_us)&&pace.next_us==due+ms*4000);
@@ -32,6 +33,9 @@ int main(void){uab_audio_tx_t tx={0};usb_audio_block_t block={0};block.sample_ra
  uab_wired_set_interval(&pace,0,start+12000);CHECK(pace.interval_us==0&&!pace.has_boundary);
  CHECK(uab_wired_deadline(&pace,start+12001)==16000);
  CHECK(uab_wired_deadline(&pace,start+28000)==4000);
+ pace.has_boundary=true;
+ uab_wired_set_interval(&pace,1,start+28001);
+ CHECK(!uab_wired_batches(&pace)&&!pace.has_boundary&&uab_wired_deadline(&pace,start+28002)==5000);
  block.captured_us=start;CHECK(uab_audio_tx_prepare(&tx,&block,11,7,48,99));
  writable=false;CHECK(uab_audio_tx_poll_deadline(&tx,start+12000,7,11,99,submit,NULL,16000)==UAB_TX_WAITING);
  writable=true;CHECK(uab_audio_tx_poll_deadline(&tx,start+13000,7,11,99,submit,NULL,16000)==UAB_TX_SENT);

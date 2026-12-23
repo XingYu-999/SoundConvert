@@ -13,4 +13,21 @@ int main(void){roundtrip(4294967295.0,"4294967295");roundtrip(2147483648.0,"2147
  for(int q=-60*256;q<=0;q++)roundtrip(q/256.0,NULL);
  cJSON*tree=cJSON_Parse("{\"unicode\":\"音频\\n\\\"\\\\\",\"nested\":[null,true,false,{\"q8\":-30.21484375,\"u32\":4294967295}],\"empty\":{}}");CHECK(tree!=NULL);
  char reference[2048],yielded[2048];unsigned calls=0;CHECK(cJSON_PrintPreallocated(tree,reference,sizeof(reference),0));CHECK(uab_json_print(tree,yielded,sizeof(yielded),service,&calls));CHECK(!strcmp(reference,yielded)&&calls>10);CHECK(!uab_json_print(tree,yielded,8,service,&calls));cJSON_Delete(tree);
+ tree=cJSON_CreateObject();
+ cJSON_AddNumberToObject(tree,"escaped\"key\\\n",1);
+ cJSON_AddNumberToObject(tree,"counter",UINT32_MAX);
+ cJSON_AddNumberToObject(tree,"zero",0);
+ cJSON_AddNumberToObject(tree,"fraction",1.0/256);
+ cJSON_AddNumberToObject(tree,"signed",-42);
+ CHECK(cJSON_PrintPreallocated(tree,reference,sizeof(reference),0));
+ CHECK(uab_json_print(tree,yielded,sizeof(yielded),service,&calls)&&!strcmp(reference,yielded));
+ for(size_t n=1;n<=strlen(reference);n++){
+  yielded[n]='!';
+  CHECK(!uab_json_print(tree,yielded,n,service,&calls)&&yielded[n]=='!');
+ }
+ cJSON_Delete(tree);
+ tree=cJSON_CreateNumber(UINT32_MAX);
+ CHECK(uab_json_print(tree,yielded,11,NULL,NULL)&&!strcmp(yielded,"4294967295"));
+ CHECK(!uab_json_print(tree,yielded,10,NULL,NULL));
+ cJSON_Delete(tree);
  printf("PASS: %u production JSON exact-decimal and yielding serializer checks\n",checks);return 0;}

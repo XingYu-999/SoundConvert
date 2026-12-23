@@ -1,6 +1,5 @@
 <UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:vm="using:SoundConvertClient" x:Class="SoundConvertClient.Views.HostQuickControls" x:DataType="vm:IBridgeView">
   <StackPanel Spacing="8">
-    <TextBlock Classes="fieldLabel" Text="Host 播放器与音量键"/>
     <WrapPanel>
       <Button Name="HostPreviousTrackButton" Classes="hostKey" Command="{Binding HostPreviousTrackCommand}" AutomationProperties.Name="Host 上一曲" ToolTip.Tip="Host 上一曲"><StackPanel Spacing="6" HorizontalAlignment="Center"><Path Width="23" Height="23" Stretch="Uniform" Stroke="{Binding $parent[Button].Foreground}" StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round" Data="M 6,3 L 6,21 M 20,4 L 9,12 L 20,20 Z"/><TextBlock Text="上一曲" FontSize="11" HorizontalAlignment="Center"/></StackPanel></Button>
       <Button Name="HostPlayPauseButton" Classes="hostKey" Command="{Binding HostPlayPauseCommand}" AutomationProperties.Name="Host 播放 / 暂停" ToolTip.Tip="Host 播放 / 暂停"><StackPanel Spacing="6" HorizontalAlignment="Center"><Path Width="23" Height="23" Stretch="Uniform" Stroke="{Binding $parent[Button].Foreground}" StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round" Data="M 4,3 L 4,21 L 14,12 Z M 18,4 L 18,20 M 23,4 L 23,20"/><TextBlock Text="播放 / 暂停" FontSize="11" HorizontalAlignment="Center"/></StackPanel></Button>

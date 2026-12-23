@@ -105,6 +105,52 @@ static class AdvancedAudioChecks
             Check(Math.Abs(rms-.5/Math.Sqrt(2))<.01&&Math.Abs(hz-1000)<3&&stereoError/framesRendered<.0001,$"frequency, level and stereo preserved {format.Label} -> 24/{outputRate}");
             results.Add(new{conversion_source=format,output_rate=outputRate,rms,measured_hz=hz});
         }
+        foreach(var rate in new[]{48000,96000,192000})
+        {
+            var format=new AudioFormat(rate,16);var clock=new Clock();
+            var damaged=new AudioBuffer(40,clock,rate);var clean=new AudioBuffer(40,clock,rate);
+            var a=new float[rate/50];var b=new float[a.Length];double error=0;
+            for(int ms=0;ms<240;ms++){
+                clock.At(ms);
+                var packet=Packet(format,(ulong)(ms*format.PacketFrames),500);
+                clean.Add(packet);
+                if(ms is <100 or >=103)damaged.Add(packet);
+                if(ms%10!=0)continue;
+                damaged.Read(a,0,a.Length);clean.Read(b,0,b.Length);
+                for(int i=0;i<a.Length;i++)error=Math.Max(error,Math.Abs(a[i]-b[i]));
+            }
+            Check(damaged.WaveformConcealedFrames==rate*3/1000 && damaged.PermanentGapSourceFrames==rate*3/1000,
+                "periodic stereo repair still reports the lost frames");
+            Check(error<.001 && damaged.OutputUnderruns==0,"3 ms hole preserves periodic stereo content");
+        }
+        foreach(int outputRate in new[]{44100,48000,96000}){
+            var b=new AudioBuffer(36,PlaybackTimingChecks.FrozenTime,outputRate);
+            b.SetAutomaticMaximumBufferMs(36);
+            var render=new float[outputRate/50];
+            int index=0;
+            void SendUntil(int end){
+                while(index<end)b.Add(Packet(AudioFormat.Pcm16,(ulong)index++*48,440));
+            }
+            SendUntil(28);
+            for(int n=0;n<32;n++){
+                b.Read(render,0,render.Length);
+                if(n<31)SendUntil(28+(n+1)*10);
+            }
+            b.Read(render,0,render.Length);
+            Check(b.BufferedMs is >7 and <9,"fixture starts with a partial callback of real PCM");
+            // About 8 ms remain. A matching overlap should bridge the
+            // shortage, advancing the source by less than 10 ms.
+            long before=b.CommittedSourceFrames;
+            b.Read(render,0,render.Length);
+            Check(b.ShortageExpansions==1 && b.ExpandedSourceFrames is >0 and <=240 &&
+                b.CommittedSourceFrames>before && b.CommittedSourceFrames-before<480 &&
+                b.OutputUnderruns==0 && b.MissingFrames==0 && b.InterpolationIncompleteFrames==0,
+                "shortage expansion preserves the real source cursor");
+            Check(render.Max()>.45 && b.MaximumOutputStep<.05 && render.All(float.IsFinite),
+                "correlated overlap keeps the waveform continuous");
+            b.Read(render,0,render.Length);
+            Check(b.ShortageExpansions==1 && b.OutputUnderruns==1,"a stopped source cannot loop indefinitely");
+        }
         // Downsampling remains an engine capability, separate from the UI's no-reduction policy.
         {
             var clock = new Clock(); var buffer = new AudioBuffer(40, clock, 48000); var output = new float[960]; double energy = 0; long samples = 0;

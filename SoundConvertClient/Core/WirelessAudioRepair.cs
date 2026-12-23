@@ -81,11 +81,16 @@ internal sealed class WirelessAudioRepair(DeliverWirelessBundle deliver, Action<
     public void Service(StreamDescriptor stream)
     {
         if (stream.Token != token || stream.StreamId != streamId) { waiting.Clear(); return; }
+        // Unlike PCM, SBC cannot release newer frames into the output ring
+        // while waiting for repair. Leave time for synthesis and the next
+        // render callback, even on a stream whose cap just grew.
+        int deadlineMs = stream.Codec == AudioTransportCodec.Sbc
+            ? Math.Min(waitMs, Math.Clamp((limitMs-32)/2,10,40)) : waitMs;
         while (Waiting)
         {
             var head = waiting[0];
             int missing = unchecked((int)(head.First-next));
-            if (missing > 0 && waiting.Count < 64 && Stopwatch.GetElapsedTime(head.Arrived).TotalMilliseconds < waitMs)
+            if (missing > 0 && waiting.Count < 64 && Stopwatch.GetElapsedTime(head.Arrived).TotalMilliseconds < deadlineMs)
             {
                 if (lastRequest == 0 || Stopwatch.GetElapsedTime(lastRequest).TotalMilliseconds >= 18)
                 {

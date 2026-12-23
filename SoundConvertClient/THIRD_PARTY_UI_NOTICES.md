@@ -1,5 +1,12 @@
 # UI source attribution
 
+The V0.14.5 desktop title bar and application themes follow the local
+CommunicationTool window design. The following packages supply the control themes and widgets.
+
+- Semi.Avalonia 12.1.0.2, MIT, `App/Notices/Semi.Avalonia-MIT.txt`
+- Irihi.Ursa and Irihi.Ursa.Themes.Semi 2.3.2, MIT, `App/Notices/Ursa-MIT.txt`
+- Irihi.Avalonia.Shared and Irihi.Avalonia.Shared.Contracts 0.5.0, MIT, `App/Notices/Irihi.Avalonia.Shared-MIT.txt`
+
 The application shell, navigation dimensions, Fluent icon font treatment, color tokens, card/button/text styles and overview step layout are adapted from:
 
 - Controller Forwarding Tool — https://github.com/XingYu-999/ControllerForwardingTool
